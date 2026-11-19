@@ -24,7 +24,7 @@ No. Intel Macs are not supported, and no build is published for them.
 
 ### Is XEarthLayer free?
 
-Yes, XEarthLayer is free and open source software released under the MIT license.
+Yes, XEarthLayer is free and open source software, released under the GNU General Public License, version 3 or later.
 
 ### Can XEarthLayer be used with Microsoft Flight Simulator?
 
