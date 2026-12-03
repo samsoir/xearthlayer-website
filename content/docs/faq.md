@@ -14,7 +14,7 @@ XEarthLayer is a just-in-time satellite imagery streaming system for X-Plane 12.
 
 ### Which operating systems are supported?
 
-Linux (amd64) and macOS 25 or later on Apple Silicon. Both ship as prebuilt binaries; see [Getting Started](/docs/getting-started/) and [XEarthLayer on macOS](/docs/macos/).
+Linux (amd64) and macOS 15.4 or later on Apple Silicon. Both ship as prebuilt binaries; see [Getting Started](/docs/getting-started/) and [XEarthLayer on macOS](/docs/macos/).
 
 Windows support is currently under consideration.
 
@@ -54,7 +54,7 @@ journalctl --since "1 hour ago" | grep -i xearthlayer
 log show --last 1h --predicate 'process == "xearthlayer" OR eventMessage CONTAINS "macfuse"'
 ```
 
-On a Mac the most common cause is macFUSE not yet approved: `mount_macfuse: the file system is not available (255)`. See [XEarthLayer on macOS](/docs/macos/#installing-macfuse).
+On a Mac the most common cause is macFUSE's file system extension not yet turned on: `the macFUSE file system extension needs approval`. Turn on **macFUSE (local)** under File System Extensions; see [XEarthLayer on macOS](/docs/macos/#installing-macfuse). With X-Plane on an external drive, the [external drive steps](/docs/macos/#3-x-plane-on-an-external-drive) are the next most common cause.
 
 These are some factors that could prevent XEarthLayer from launching:
 
@@ -79,6 +79,10 @@ Linux: download the latest package for your distribution from the [GitHub releas
 No, this is expected once and then it is over.
 
 An upgrade can change the size of a generated tile, which makes every tile already in your cache stale. Stale tiles are detected and replaced the first time they are used, so your first flight afterwards re-downloads more than usual while the cache refills. It repairs itself as you fly.
+
+After upgrading to 0.5.1 the first start also deletes, in the background, the downloaded imagery that earlier versions shared between imagery providers, because each provider now keeps its own. Tiles already built stay in the cache; only a tile that has to be built again downloads its imagery again. Night lighting saved by 0.5.0 is generated again the first time it is needed.
+
+Tiles cached before 0.5.1 also keep their older, darker distant levels until they are replaced, so for a while a new tile beside an old one may look lighter at long range. To have them rebuilt as they are next needed, delete the `dds` folder of your imagery provider in the cache directory while XEarthLayer is not running: the tiles are built again from the imagery still in the cache.
 
 {{< callout type="warning" >}}
 You do **not** need to run `xearthlayer cache clear`. It discards the raw image chunks as well, which are still perfectly good and are what save the re-download, so it makes the refill considerably larger for no benefit.
@@ -202,13 +206,10 @@ threads = 4            ; Default is num_cpus / 2, try half of that
 
 [prefetch]
 capacity_share = 0.2   ; Default 0.35 (range 0.05-0.50): how much CPU prefetch may use
-
-[texture]
-format = bc1           ; bc1 encodes faster and writes half as much as bc3
 ```
 
 {{< callout type="info" >}}
-Prefetch cannot delay X-Plane's own tile requests in 0.5.0: it runs in its own lane and admits no new work while X-Plane is waiting on a tile. It still shares the CPU with the simulator, which is what `capacity_share` limits. Resource pool capacities are not configurable, and `executor.max_concurrent_jobs` no longer exists: it named no limit even when it was there. Run `xearthlayer config upgrade` to strip retired keys from your file.
+Prefetch cannot delay X-Plane's own tile requests since 0.5.0: it runs in its own lane and admits no new work while X-Plane is waiting on a tile. It still shares the CPU with the simulator, which is what `capacity_share` limits. Resource pool capacities are not configurable, and `executor.max_concurrent_jobs` no longer exists: it named no limit even when it was there. Run `xearthlayer config upgrade` to strip retired keys from your file.
 {{< /callout >}}
 
 #### Prewarm your departure airport
@@ -266,17 +267,29 @@ gpu_device = integrated  ; Use iGPU for encoding while dGPU runs X-Plane
 
 Valid values are `integrated`, `discrete`, or an adapter name substring (e.g., `Radeon`, `RTX 5090`). Run `xearthlayer diagnostics` to see available adapters.
 
+**The Status pane says `GPU failed, encoding on CPU (ISPC)`:** XEarthLayer switches to the ISPC encoder for the rest of the session when the GPU is lost (a driver reset), hangs or crashes, or when three tiles in a row take more than 2 seconds or fail. Scenery keeps loading, and the reason is in the Status pane and the flight log. A tile that has waited more than 2 seconds for the GPU is encoded on the CPU straight away.
+
 {{< callout type="warning" >}}
 When using the same GPU for both X-Plane rendering and XEarthLayer texture encoding, GPU memory pressure can cause instability or performance degradation. For best results, use the integrated GPU for encoding and leave the discrete GPU dedicated to X-Plane.
 {{< /callout >}}
 
 **Fallback options:** If GPU encoding is not available or causes issues, you can always fall back to CPU-based compression. Set `texture.compressor = ispc` for SIMD-accelerated encoding, or `texture.compressor = software` for a portable fallback that works on any system.
 
+### My router or network drops out while XEarthLayer is running
+
+XEarthLayer downloads each scenery tile as 256 image chunks in parallel and keeps many connections open to the imagery servers. Some home routers and modems cannot track that many connections and drop the whole network. Lower the number of connections XEarthLayer opens:
+
+```bash
+xearthlayer config set network.connections low
+```
+
+`high`, the default, opens 80% of the connections XEarthLayer is designed for, and `low` 65%. Lower levels load scenery more slowly, so tiles may show their placeholder for longer at busy moments. The change takes effect the next time `xearthlayer run` starts. See [Network Connections](/docs/configuration/#network-connections).
+
 ### My cities are dark at night. Is night lighting working?
 
 Night lighting needs three things: a 0.5.0 scenery package (the old continental packages carry no night recipes), an X-Plane installation behind your Custom Scenery path (the lit art comes from your own X-Plane, it is never redistributed), and `night.enabled = true`, which is the default. The dashboard's Status pane says which of these is missing: it reads enabled, disabled, or warns that the X-Plane installation could not be found.
 
-Close to the aircraft the lit layer fades out on purpose and X-Plane's own 3D lights take over, so look at the middle distance. Rural ground is dark because it is dark: brightness comes from NASA's Black Marble night lights. See [Night Lighting](/docs/night-lighting/).
+Close to the aircraft the lit layer fades out on purpose and X-Plane's own 3D lights take over, so look at the middle distance. Rural ground is dark because it is dark: brightness comes from NASA's Black Marble night lights. Street lamps along roads come from road overlays such as X-World Pro, so an area with no road overlay has lit cities but no lit roads. See [Night Lighting](/docs/night-lighting/).
 
 ### Why does night lighting need my X-Plane installation?
 
@@ -284,11 +297,11 @@ The textures that make city ground glow are built from Laminar's own lit art, wh
 
 ### How do I turn night lighting off, and what does it cost?
 
-Set `night.enabled = false`. Lit textures are then served as a tiny dark texture and no disk cache is reserved. While it is on, night lighting takes 5% of `cache.disk_size`, about 150 ms of CPU per lit texture it generates, and 256 MB of memory. `night.brightness` (0.5 to 1.5) scales the light if the default is too much or too little for your monitor.
+Set `night.enabled = false`. Lit textures are then served as a tiny dark texture and no disk cache is reserved. While it is on, night lighting takes 5% of `cache.disk_size`, about 150 ms of CPU per lit texture it generates, and 15% of `cache.memory_size` (or 256 MB on top of it when the memory cache is under about 1.7 GB). `night.brightness` (0.5 to 1.5) scales the light if the default is too much or too little for your monitor.
 
-### macOS asks me to approve a kernel extension. Is that right?
+### Do I need to approve a kernel extension on macOS?
 
-Yes. macFUSE, which XEarthLayer uses to present scenery to X-Plane, is a kernel extension. On Apple Silicon you first allow third-party kernel extensions from Recovery, then approve macFUSE in System Settings → Privacy & Security, and restart. It is a one-time step, repeated only after some macOS upgrades. The full walk-through is in [XEarthLayer on macOS](/docs/macos/#installing-macfuse).
+No, not since 0.5.1. XEarthLayer mounts its scenery through macFUSE's FSKit backend, which needs no kernel extension, no Recovery step and no change to your Mac's security. You turn **macFUSE (local)** on once under System Settings → General → Login Items & Extensions → File System Extensions. It needs macOS 15.4 or later and macFUSE 5.3.3 or later. If you approved the kernel extension for an earlier version, you still need to turn the file system extension on. The full walk-through is in [XEarthLayer on macOS](/docs/macos/#installing-macfuse).
 
 ### Finder shows `zzXEL_ortho` in Custom Scenery. Is that XEarthLayer?
 
@@ -382,7 +395,6 @@ Performance optimization is a broad topic that extends well beyond XEarthLayer i
 
 #### XEarthLayer-specific tips:
 - Ensure adequate disk cache to minimize network downloads during flight
-- Use `bc1` texture format instead of `bc3` if you don't need alpha transparency (smaller files, faster encoding)
 - Monitor the XEarthLayer log for timeout warnings that may indicate bottlenecks
 - If running on limited hardware, lower `generation.threads` and `prefetch.capacity_share`. Resource pool capacities are not configurable, and `executor.max_concurrent_jobs` was removed in 0.5.0 because it never limited anything
 - Move DDS encoding onto an idle integrated GPU with `texture.compressor = gpu` and `texture.gpu_device = integrated`, but only if a discrete GPU runs X-Plane. On one GPU, stay on `ispc`
