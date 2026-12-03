@@ -53,13 +53,13 @@ X-Plane first asks for a DDS version of each mask, and that name looks exactly l
 The satellite imagery is never shipped. When X-Plane asks for a texture, the ortho pipeline produces it:
 
 1. **Memory, then DDS disk cache.** A finished texture is served straight back. The memory cache is a short-lived staging area, because X-Plane reads the same texture several times in quick succession. The DDS disk cache is what keeps textures between flights, so a second visit to the same place loads from disk instead of the network.
-2. **Chunk disk cache.** Failing both, XEarthLayer looks for the source image chunks the texture is built from, so an interrupted texture only has to re-fetch the chunks that actually failed.
+2. **Chunk disk cache.** Failing both, XEarthLayer looks for the source image chunks the texture is built from, so an interrupted texture only has to re-fetch the chunks that actually failed. Each imagery provider keeps its own chunks, so switching provider never mixes two providers' imagery in one texture.
 3. **Download missing chunks.** Whatever is still missing comes from the imagery provider.
 4. **Assemble.** 256 chunks, a 16×16 grid, are combined into one 4096×4096 image.
-5. **Encode.** The image is compressed to DDS, BC1 by default, by one of three encoders: software (pure Rust), ISPC SIMD (the default, 5–10× faster), or GPU compute shaders (fastest, and needs a wgpu-compatible GPU).
+5. **Encode.** The image is compressed to BC1 DDS by one of three encoders: software (pure Rust), ISPC SIMD (the default, 5 to 10× faster), or GPU compute shaders (fastest, and needs a wgpu-compatible GPU).
 6. **Cache and serve.** The texture is stored in the memory and DDS disk caches and returned to X-Plane.
 
-Every texture carries a **complete mipmap chain**, 13 levels for a 4096×4096 texture, down to a single pixel. X-Plane clamps its texture sampling at the last level a file declares, so a truncated chain leaves distant terrain undersampled rather than filtered. That shows up as regular banding along terrain contours at shallow viewing angles.
+Every texture carries a **complete mipmap chain**, 13 levels for a 4096×4096 texture, down to a single pixel. X-Plane clamps its texture sampling at the last level a file declares, so a truncated chain leaves distant terrain undersampled rather than filtered. That shows up as regular banding along terrain contours at shallow viewing angles. Each level is averaged from the one above in linear light rather than from the stored pixel values, so distant towns, rock and coastlines keep the brightness they have up close instead of growing darker towards the horizon.
 
 If a texture cannot be made, X-Plane gets a magenta placeholder rather than an error. A failed download shows up as a bright patch instead of stalling the simulator.
 
@@ -80,11 +80,12 @@ When X-Plane asks for a `_LIT.dds` texture, the night pipeline produces it:
 1. **Memory, then night disk cache.** A finished lit texture is served straight back.
 2. **Read the tile's night recipe.** Recipes sit in the package but are hidden from X-Plane. Only XEarthLayer reads them.
 3. **Lit art from your X-Plane.** The light patterns come from the lit textures in your own X-Plane installation. That art cannot be redistributed, so no package carries it.
-4. **Light texels by ground position.** Each texel is computed from its ground position alone, which is why neighbouring textures and different zoom levels agree at their edges.
-5. **Encode with a distance fade.** The most detailed levels are left dark, so close to the aircraft the lit ground fades out and X-Plane's own 3D lights take over.
-6. **Cache and serve.** The texture is stored in the night caches and returned to X-Plane.
+4. **Roads from your scenery.** Motorways and main roads are read from the road overlays and airport packs X-Plane loads for the area, in your `scenery_packs.ini` order, and drawn as chains of street lamps. Global Scenery's own roads are not used, because X-Plane does not draw them where XEarthLayer serves the ground.
+5. **Light texels by ground position.** Each texel is computed from its ground position alone, which is why neighbouring textures and different zoom levels agree at their edges.
+6. **Encode with a distance fade.** The most detailed levels are left dark and the next two are dimmed, so as you close in the lit ground fades to a quarter of its light, then leaves the ground right around the aircraft to X-Plane's own 3D lights.
+7. **Cache and serve.** The texture is stored in the night caches and returned to X-Plane.
 
-The night pipeline runs on its own path, with its own small set of permits, so lit textures never queue behind ortho downloads. Its memory cache holds 256 MB, and its disk cache takes 5% of the disk cache budget before the rest is split. Each cached texture records a fingerprint of everything it was built from, so an X-Plane update or a brightness change regenerates it without a cache clear. Anything that goes wrong produces a dark texture, never an error. See [Night Lighting](../night-lighting/) for the settings.
+The night pipeline runs on its own path, with its own small set of permits, so lit textures never queue behind ortho downloads. A lit texture is generated as soon as XEarthLayer has told X-Plane it has light, before X-Plane reads it, and that early work pauses while X-Plane is waiting for a scenery tile. Night lighting takes 15% of the memory cache (and keeps 256 MB on top of it when the memory cache is under about 1.7 GB), and its disk cache takes 5% of the disk cache budget before the rest is split. Each cached texture records a fingerprint of everything it was built from, so an X-Plane update, a brightness change or a change to the scenery packs that provide the roads regenerates it without a cache clear. Anything that goes wrong produces a dark texture, never an error. See [Night Lighting](../night-lighting/) for the settings.
 
 ## Prefetching
 
