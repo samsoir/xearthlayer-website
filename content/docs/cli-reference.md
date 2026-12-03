@@ -25,19 +25,18 @@ xearthlayer run --airport KJFK
 | `--provider <TYPE>` | Imagery provider: `apple`, `arcgis`, `bing`, `go2`, `google`, `mapbox`, `usgs` |
 | `--google-api-key <KEY>` | Google Maps API key (required when provider is `google`) |
 | `--mapbox-token <TOKEN>` | MapBox access token (required when provider is `mapbox`) |
-| `--dds-format <FORMAT>` | DDS compression format: `bc1` or `bc3` |
 | `--timeout <SECS>` | Per-chunk download timeout in seconds (overrides `executor.request_timeout_secs`) |
-| `--no-cache` | Disable the disk and memory cache |
+| `--no-cache` | Do not read or write the disk caches this session; tiles are cached in memory only, so the disk cache is left as it was. Also turns prefetch off, and cannot be combined with `--airport` |
 | `--debug` | Enable debug logging |
 | `--profile` | Enable Chrome Trace profiling output |
-| `--no-prefetch` | Disable adaptive predictive prefetching |
+| `--no-prefetch` | Turn adaptive predictive prefetching off for this run |
 | `--airport <ICAO>` | ICAO airport code for cold-start pre-warming (e.g., `LFBO`, `KJFK`) |
 
 {{< callout type="tip" >}}
 CLI flags override values from `config.ini`. For example, `--provider google --google-api-key <KEY>` overrides whatever provider is set in the config file.
 {{< /callout >}}
 
-To stop the service, press **`q`** in the terminal for a clean shutdown (unmounts FUSE, flushes caches). `Ctrl+C`, SIGTERM and SIGHUP shut down the same way, and the exit status names the signal (130, 143 and 129). Stop X-Plane first: it reads scenery from the mount.
+To stop the service, press **`q`** in the terminal for a clean shutdown (unmounts FUSE, flushes caches). `Ctrl+C`, SIGTERM and SIGHUP shut down the same way, and the exit status names the signal (130, 143 and 129). A signal that arrives while `run` is still starting is remembered, and XEarthLayer unmounts and exits as soon as startup completes. Stop X-Plane first: it reads scenery from the mount.
 
 Only `run` writes `xearthlayer.log`, in `~/.local/state/xearthlayer/` (`~/Library/Logs/XEarthLayer/` on macOS). `--debug` and `--profile` apply to `run` and the `packages` commands; every other command writes no log.
 
@@ -53,7 +52,7 @@ xearthlayer init
 
 ### `xearthlayer setup`
 
-Interactive setup wizard, recommended for first-time users. Six steps: X-Plane Custom Scenery, package location, imagery provider (a key or token is asked for only with Google Maps or Mapbox), cache location and sizes, DDS encoding (GPU selection only when two GPUs are found), and third-party scenery (detects SimHeaven X-World Pro and asks whether to give it priority). It offers to open the package manager when it finishes.
+Interactive setup wizard, recommended for first-time users. Seven steps: X-Plane Custom Scenery, package location, imagery provider (a key or token is asked for only with Google Maps or Mapbox), network connections (`high` by default, with a warning if you choose `max`; see [Configuration](../configuration/#network-connections)), cache location and sizes, DDS encoding (GPU selection only when two GPUs are found), and third-party scenery (detects SimHeaven X-World Pro and asks whether to give it priority). It offers to open the package manager when it finishes.
 
 {{< code lang="bash" copy="true" >}}
 xearthlayer setup
@@ -274,7 +273,7 @@ Package commands write their own log, `xearthlayer-packages.log`, beside `xearth
 
 ### `xearthlayer cache stats`
 
-Show disk cache location, file count, and total size.
+Show the disk cache location, and the file count and size of each tier (encoded tiles, downloaded imagery chunks and night lighting textures), per imagery provider.
 
 {{< code lang="bash" copy="true" >}}
 xearthlayer cache stats
@@ -282,14 +281,16 @@ xearthlayer cache stats
 
 ### `xearthlayer cache clear`
 
-Delete all cached tiles from the disk cache.
+Delete the cached tiles, downloaded imagery chunks and night lighting textures. Nothing else in the cache directory is touched: the scenery index caches and the package manager's download folder stay, and so do any folders of your own.
 
 {{< code lang="bash" copy="true" >}}
 xearthlayer cache clear
 {{< /code >}}
 
+It refuses, and deletes nothing, while `xearthlayer run` is running or a package install, update or removal is in progress. Stop that first.
+
 {{< callout type="warning" >}}
-Clearing the cache means all textures will need to be re-downloaded on the next flight. This is safe but may cause longer initial load times.
+Clearing the cache means all textures will need to be re-downloaded on the next flight. This is safe but may cause longer initial load times. To fly one session without the disk cache and leave it as it is, use `xearthlayer run --no-cache` instead.
 {{< /callout >}}
 
 ## Scenery Index
@@ -379,7 +380,7 @@ xearthlayer patches path
 
 ### `xearthlayer diagnostics`
 
-Output system diagnostics for bug reports: the platform and its version, CPU, memory, the GPU adapters XEarthLayer can use (Vulkan, Metal and DX12 only), where each of its directories resolves, the configuration in use, and the cache size.
+Output system diagnostics for bug reports: the platform and its version, CPU, memory, the GPU adapters XEarthLayer can use (Vulkan, Metal and DX12 only), where each of its directories resolves, the configuration in use, and the cache size. On macOS it adds a macFUSE section: the installed macFUSE version, whether the framework the FSKit mount needs is present, and XEarthLayer's volume while it is running. See [XEarthLayer on macOS](../macos/#checking-the-mount).
 
 {{< code lang="bash" copy="true" >}}
 xearthlayer diagnostics
