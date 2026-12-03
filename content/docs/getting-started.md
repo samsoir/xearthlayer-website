@@ -9,7 +9,7 @@ This guide will help you install XEarthLayer and get flying with photoreal scene
 ## Prerequisites
 
 - **X-Plane 12.4.0 or later**. XEarthLayer reads your position from X-Plane's Web API, which reached the version it needs in 12.4.0
-- **Linux** (amd64) with FUSE 3 and **glibc 2.34 or newer** for the prebuilt packages (Ubuntu 22.04 LTS, Debian 12 and RHEL 9 onwards; check with `ldd --version`), **or macOS 12 or later on Apple Silicon** with [macFUSE](https://macfuse.io) 5.x
+- **Linux** (amd64) with FUSE 3 and **glibc 2.34 or newer** for the prebuilt packages (Ubuntu 22.04 LTS, Debian 12 and RHEL 9 onwards; check with `ldd --version`), **or macOS 15.4 or later on Apple Silicon** with [macFUSE](https://macfuse.io) 5.3.3 or later
 - An **8 core CPU** and **16GB of system memory** (12 cores and 32GB recommended)
 - A **GPU with 8GB of video memory**. 16GB if you also run SimHeaven X-World Pro, and 24GB or more with everything on at 4K
 - **100GB of free disk space** for the tile cache and scenery packages. Night lighting takes 5% of the cache budget
@@ -45,7 +45,7 @@ wget {{< download-url "rpm" >}} && sudo rpm -i {{< download-file "rpm" >}}
 curl -sL {{< download-url "aur" >}} | bsdtar -xf- -C /tmp && cd /tmp && makepkg -si
 {{< /code >}}
 <!--tab:macOS-->
-XEarthLayer needs macFUSE, which ships as a kernel extension that macOS asks you to approve once. Follow [XEarthLayer on macOS](../macos/) for that step first, then install XEarthLayer with Homebrew:
+XEarthLayer needs macFUSE, with its file system extension turned on once in System Settings. Follow [XEarthLayer on macOS](../macos/) for that step first, then install XEarthLayer with Homebrew:
 
 {{< code lang="bash" copy="true" >}}
 brew install --cask xearthlayer/tap/xearthlayer
@@ -112,6 +112,22 @@ shell so it takes precedence over the system compiler.
 
 If this is a fresh install, skip ahead to [Initial Setup](#initial-setup).
 
+### From 0.5.0
+
+Your configuration, packages and cache carry over. Bring the configuration up to date, which adds the new `[network]` section and removes `texture.format` and `fuse.macos_backend`, settings that no longer exist:
+
+{{< code lang="bash" copy="true" >}}
+xearthlayer config upgrade
+{{< /code >}}
+
+- **On a Mac**, XEarthLayer no longer uses macFUSE's kernel extension. It needs macOS 15.4 or later, macFUSE 5.3.3 or later, and **macFUSE (local)** turned on under File System Extensions, which approving the kernel extension did not do. See [Installing macFUSE](../macos/#installing-macfuse).
+- **`network.connections` is `high` by default**, so XEarthLayer opens a fifth fewer connections than 0.5.0 did. On prosumer or enterprise network hardware, `xearthlayer config set network.connections max` keeps the old limits. See [Network Connections](../configuration/#network-connections).
+- **Settings are checked when XEarthLayer starts.** A value in `config.ini` outside its range stops XEarthLayer with a message naming the setting and its range. Correct it as the message says.
+- **The first start downloads some imagery again.** Downloaded imagery is now kept per imagery provider, and the old shared imagery is deleted in the background. Tiles already built stay in the cache.
+- **Night lighting saved on disk is generated again** the first time it is needed, so the first night flight in each area does more work.
+
+### From 0.4.x
+
 **Your files move.** 0.5.0 keeps configuration, cache, packages and logs where the system expects them instead of in `~/.xearthlayer`. The first start after upgrading copies `config.ini` to its new home and moves nothing else: anything still at an old location is pinned there in the new configuration, so a working installation keeps working. Run `xearthlayer migrate` to review the choices, or `xearthlayer migrate status` to see where everything resolves. See [Where XEarthLayer Keeps Its Files](../directory-layout/).
 
 **Your scenery packages are replaced.** The world was rebuilt for 0.5.0: seventeen regional packages, each about a third smaller and each carrying night lighting, replace the old continental ones, which are not in the 0.5.0 library. Remove the old packages first, then install the new regions:
@@ -136,13 +152,14 @@ Your first flight afterwards refills the tile cache for the new packages, so it 
 xearthlayer setup
 {{< /code >}}
 
-   The wizard walks through six steps:
+   The wizard walks through seven steps:
    1. Your X-Plane Custom Scenery folder, auto-detected where it can be
    2. Where to keep scenery packages
    3. Which imagery provider to stream. The five that need no account are offered first; a key or token is asked for only with Google Maps or Mapbox
-   4. Where to keep the tile cache, and how much memory and disk to give it, sized from your hardware
-   5. How to encode textures. GPU encoding is offered only when there are at least two GPUs
-   6. Whether to give SimHeaven X-World Pro priority over XEarthLayer's overlays, if it is installed
+   4. How many network connections to open at once: High, the default, for capable home routers, Max only for prosumer or enterprise network hardware, Low for older or low spec routers
+   5. Where to keep the tile cache, and how much memory and disk to give it, sized from your hardware
+   6. How to encode textures. GPU encoding is offered only when there are at least two GPUs
+   7. Whether to give SimHeaven X-World Pro priority over XEarthLayer's overlays, if it is installed
 
    It offers to open the package manager when it finishes.
 
@@ -191,7 +208,7 @@ When XEarthLayer is running, you'll see a real-time dashboard showing:
 - **Cache statistics** (memory and disk usage)
 - **Download activity** (tiles being fetched)
 - **Aircraft position and prefetch state** (when connected to X-Plane via the Web API)
-- **Pipeline health** (download, assembly, encode stages, and how long X-Plane waited for tiles)
+- **Pipeline health** (download, assembly, encode stages, and how long X-Plane waited for tiles over the last five minutes)
 - **Status** (X-Plane's frame rate, which engine is encoding textures, whether night lighting is working, and whether X-World Pro was detected)
 
 If you see tiles being downloaded and cache hits increasing, XEarthLayer is working correctly.
