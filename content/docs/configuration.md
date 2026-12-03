@@ -86,9 +86,9 @@ directory = /mnt/nvme/xearthlayer-cache
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `memory_size` | `512 MB` | RAM for the in-memory tile cache. This is a staging buffer for tiles X-Plane is actively reading, not the retention layer — the DDS disk cache is what saves you re-downloading. The setup wizard recommends RAM ÷ 12, rounded to the nearest whole GB and clamped to between 500 MB and RAM ÷ 4 |
+| `memory_size` | `512 MB` | RAM for the in-memory tile cache. This is a staging buffer for tiles X-Plane is actively reading, not the retention layer: the DDS disk cache is what saves you re-downloading. The setup wizard recommends RAM ÷ 12, rounded to the nearest whole GB and clamped to between 500 MB and RAM ÷ 4. With night lighting enabled, night textures share it (see [Night Lighting](#night-lighting)) |
 | `disk_size` | `20 GB` | Disk space for the persistent cache, shared between completed DDS tiles and the raw image chunks they are built from. Larger values reduce repeat network requests. With night lighting enabled, 5% of this budget goes to the night texture cache first; the rest is split as below |
-| `dds_disk_ratio` | `0.6` | Fraction of `disk_size` given to the DDS tile cache (0.0–1.0). The remainder goes to the raw chunk cache |
+| `dds_disk_ratio` | `0.6` | Fraction of `disk_size` given to the DDS tile cache (0.0 to 1.0). The remainder goes to the raw chunk cache. A value outside that range stops XEarthLayer at startup with a message naming the setting |
 | `directory` | `~/.cache/xearthlayer` (`~/Library/Caches/XEarthLayer` on macOS) | Where cached tiles are stored on disk. Use a drive separate from your system drive if possible, as cache writes are high |
 
 {{< callout type="tip" >}}
@@ -103,21 +103,29 @@ Size values support `KB`, `MB` and `GB` suffixes, decimals, and a bare `B` suffi
 `dds_disk_ratio` divides the disk budget between encoded DDS tiles and the raw image chunks they are built from. The default of `0.6` gives 60% to DDS tiles, which are the more expensive of the two to reproduce.
 {{< /callout >}}
 
-### Texture Format
+Each imagery provider keeps its own tiles and its own downloaded chunks, in a folder named after the provider inside the cache directory, so switching provider never mixes two providers' imagery in one tile. Night lighting textures live in a `night` folder beside them. Before 0.5.1 the chunks of every provider were shared; XEarthLayer deletes those old shared chunks in the background the first time it starts, and downloads them again only as they are needed. `xearthlayer cache clear` deletes these cache folders and nothing else in the cache directory.
 
-Controls the DDS compression format used for scenery tiles.
+### Network Connections
+
+Controls how many network connections XEarthLayer opens at once. It downloads each scenery tile as 256 image chunks in parallel and keeps many connections open to the imagery servers. Some home routers and modems cannot track that many connections and drop the whole network rather than refusing new ones.
 
 {{< code lang="ini" copy="true" >}}
-[texture]
-format = bc1
+[network]
+connections = high
 {{< /code >}}
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `format` | `bc1` | `bc1` (DXT1) produces smaller tiles at ~11.2 MB per 4096x4096 tile. `bc3` (DXT5) includes an alpha channel at ~22.4 MB per tile. Use `bc1` unless you specifically need transparency |
+| Level | Connections | For |
+|-------|-------------|-----|
+| `max` | All that XEarthLayer is designed for (the limits of 0.5.0 and earlier) | Prosumer or enterprise network hardware (Ubiquiti, Cisco, Juniper, QNAP and the like) |
+| `high` (default) | 80% of `max` | Capable home routers (TP-Link, Netgear, Asus, Eero, Google, Wyze and the like) |
+| `low` | 65% of `max` | Older or low spec home routers with limited bandwidth |
+
+The level scales every connection limit together: imagery requests for the tiles X-Plane is waiting on, imagery requests for prefetch, the idle connections kept open to each imagery server, and package part downloads. At `max`, XEarthLayer allows up to 1,024 imagery requests at once for X-Plane's tiles and as many again for prefetch; `high` allows 820 and `low` 666.
+
+Lower levels load scenery more slowly, so tiles show their placeholder for longer when X-Plane needs many at once. If your network drops out while XEarthLayer is running, choose `low`. The setup wizard asks for this, and warns when you choose `max`. A change takes effect the next time `xearthlayer run` starts, and for the package manager on its next download.
 
 {{< callout type="info" >}}
-Generated tiles carry a complete mipmap chain, 13 levels for a 4096x4096 texture. X-Plane clamps its sampling at the last declared level, so a full chain is what keeps distant terrain from banding along contours at grazing angles. See [How It Works](../how-it-works/).
+The default is `high`, so from 0.5.1 XEarthLayer opens a fifth fewer connections than 0.5.0 did. To keep the old limits on network hardware that handles them, run `xearthlayer config set network.connections max`.
 {{< /callout >}}
 
 ---
@@ -128,7 +136,11 @@ The sections below cover advanced tuning. Each is self-contained with sensible d
 
 ### DDS Encoding
 
-Controls the compression backend used to encode satellite imagery into DDS textures.
+Controls the compression backend used to encode satellite imagery into DDS textures. XEarthLayer encodes BC1 (DXT1) textures, about 11.2 MB per 4096x4096 tile. There is no format setting: BC3 never produced usable scenery and was removed in 0.5.1, along with `texture.format`.
+
+{{< callout type="info" >}}
+Generated tiles carry a complete mipmap chain, 13 levels for a 4096x4096 texture. X-Plane clamps its sampling at the last declared level, so a full chain is what keeps distant terrain from banding along contours at grazing angles. Each smaller level is averaged from the one above in linear light, so distant towns, hills and coasts keep the brightness they have up close. See [How It Works](../how-it-works/).
+{{< /callout >}}
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -151,7 +163,6 @@ Run `xearthlayer diagnostics` to see the GPU adapters XEarthLayer can use. Only 
 
 {{< code lang="ini" copy="true" >}}
 [texture]
-format = bc1
 compressor = gpu
 gpu_device = integrated
 {{< /code >}}
@@ -164,10 +175,10 @@ Controls the Adaptive Prefetch System, which pre-loads tiles ahead of the aircra
 |-----------|---------|-------------|
 | `enabled` | `true` | Enable or disable predictive tile prefetching |
 | `web_api_port` | `8086` | X-Plane Web API port for telemetry (position, heading, speed, altitude). Requires X-Plane 12.4.0 or later. Change only if X-Plane uses a non-default port |
-| `cycle_interval_ms` | `2000` | Has no effect in 0.5.0: cycles run at a fixed 2 second interval |
+| `cycle_interval_ms` | `2000` | Has no effect: cycles run at a fixed 2 second interval |
 | `box_extent` | `7.0` | Maximum prefetch box extent per axis in degrees. The cruise-phase box scales with ground speed, from 3.5° at or below 40 kt up to this value at or above 450 kt |
 | `box_max_bias` | `0.8` | Forward bias fraction (0.5-0.9). 0.8 means 80% of the box is ahead of the aircraft |
-| `capacity_share` | `0.35` | Prefetch capacity as a fraction of the capacity X-Plane's own tile requests get (0.05–0.50). Lower it if prefetch costs frame rate |
+| `capacity_share` | `0.35` | Prefetch capacity as a fraction of the capacity X-Plane's own tile requests get (0.05 to 0.50). Lower it if prefetch costs frame rate |
 | `window_buffer` | `1` | Extra DSF tiles kept around the edges of X-Plane's scenery window before a region becomes eligible for eviction |
 | `stale_region_timeout` | `120` | Seconds before a region still marked in-progress is treated as stale and re-evaluated |
 
@@ -187,7 +198,7 @@ The prefetch system detects three flight phases and adjusts behaviour automatica
 | `ramp_duration_secs` | `30` | 10-120 | Duration of linear ramp to full prefetch rate |
 | `ramp_start_fraction` | `0.25` | 0.1-0.5 | Starting prefetch fraction when ramp begins |
 
-`enabled` is the only switch. `xearthlayer run --no-prefetch` turns prefetch off for one run without touching the file. `prefetch.mode` was removed in 0.5.0: `mode = disabled` in an old file is read as `enabled = false`, any other value is ignored, and `xearthlayer config upgrade` rewrites it.
+`enabled` is the only switch. `xearthlayer run --no-prefetch` turns prefetch off for one run without touching the file, and so does `xearthlayer run --no-cache`, because without the disk cache prefetched tiles would be dropped before they are needed. `prefetch.mode` was removed in 0.5.0: `mode = disabled` in an old file is read as `enabled = false`, any other value is ignored, and `xearthlayer config upgrade` rewrites it.
 
 {{< callout type="info" >}}
 Telemetry is automatic. XEarthLayer connects to X-Plane's built-in Web API (port 8086 by default) for position, heading, speed and altitude. X-Plane 12.4.0 or later is required; without the Web API, prefetch does not run. If X-Plane uses a non-default port, set `web_api_port` to match.
@@ -212,7 +223,7 @@ Pre-loads tiles around a departure airport before X-Plane starts, reducing initi
 | `grid_rows` | `3` | Latitude extent in DSF tiles around the airport |
 | `grid_cols` | `4` | Longitude extent in DSF tiles around the airport |
 
-The default 3x4 grid (12 tiles) matches X-Plane's typical scenery window of ~3 degrees latitude by ~4 degrees longitude at mid-latitudes.
+The default 3x4 grid (12 tiles) matches X-Plane's typical scenery window of ~3 degrees latitude by ~4 degrees longitude at mid-latitudes. Textures that straddle the grid's edge are prepared too, because the DSF tiles along the edge use them.
 
 | Rows x Cols | Tiles | Approximate Coverage |
 |-------------|-------|---------------------|
@@ -321,7 +332,7 @@ Controls where regional scenery packages are downloaded, installed and linked. M
 | `disable_overlays` | `false` | Suppress every XEarthLayer overlay at runtime (see below) |
 | `xworld_pro` | `false` | Give SimHeaven X-World Pro priority: leave XEarthLayer overlays out on the continents it covers. See [X-World Pro](../x-world-pro/) |
 | `temp_dir` | `~/.cache/xearthlayer/tmp` | Temporary directory for package downloads (`~/Library/Caches/XEarthLayer/tmp` on macOS). Needs room for about one download at a time. The default avoids the system temp directory, which is often RAM-backed on Linux |
-| `concurrent_downloads` | `5` | Number of concurrent part downloads (1–10) |
+| `concurrent_downloads` | `5` | Number of concurrent part downloads (1 to 10), scaled by [`network.connections`](#network-connections) |
 
 `disable_overlays` is a runtime control, not an install-time one. When set to `true`, `xearthlayer run` removes the consolidated `yzXEL_overlay/` folder from Custom Scenery on startup so X-Plane does not load XEarthLayer overlays. The overlay packages stay on disk, and setting it back to `false` reinstates them with no re-download. It is worldwide. If the conflict is SimHeaven X-World Pro, use `xworld_pro` instead: it turns overlays off only on the continents X-World Pro covers and leaves them on everywhere else.
 
@@ -344,7 +355,7 @@ Controls the lit textures XEarthLayer generates for cities at night. See [Night 
 
 Lit textures are built on your machine from the lit art in the X-Plane installation behind your Custom Scenery path. No package carries that art. If the installation cannot be found, lit textures stay dark whatever `enabled` says, and the dashboard's Status pane says so.
 
-While `enabled` is `true`, 5% of `cache.disk_size` is reserved for generated lit textures, whether or not any installed package carries night lighting recipes. A brightness change, an X-Plane update or a package update regenerates the affected textures without a cache clear.
+While `enabled` is `true`, 5% of `cache.disk_size` is reserved for generated lit textures, whether or not any installed package carries night lighting recipes. Night lighting also takes 15% of `cache.memory_size` for the lit textures it keeps in memory, and scenery tiles keep the other 85%. Below about 1.7 GB, where 15% would be less than 256 MB, night lighting keeps 256 MB on top of the memory cache instead. A brightness change, an X-Plane update or a package update regenerates the affected textures without a cache clear.
 
 {{< code lang="ini" copy="true" >}}
 [night]
@@ -378,6 +389,12 @@ update_check = true
 
 ---
 
+## Settings With a Range
+
+Every setting with a range on this page (the cache ratio, the prefetch box and timing settings, the FUSE limits and night lighting brightness) is checked when `config.ini` is read, by the same rule as `xearthlayer config set`. A value outside its range, from editing the file by hand for example, stops XEarthLayer with a message naming the setting and its range. `prefetch.box_extent = 6.5`, the default before 7.0, is read as 7.0, and `xearthlayer config upgrade` rewrites it.
+
+A `config.ini` that cannot be read at all is never replaced with the defaults: commands stop with a message naming the file and the setting to correct, and change nothing.
+
 ## Obsolete Settings
 
 Configuration files written by older versions may contain settings that XEarthLayer no longer uses. They are ignored rather than rejected, so an old file still loads, but they describe nothing the software does.
@@ -398,6 +415,8 @@ Configuration files written by older versions may contain settings that XEarthLa
 | `control_plane.max_concurrent_jobs` | None |
 | `control_plane.stall_threshold_secs` | None. Stall detection is not configurable |
 | `control_plane.health_check_interval_secs` | None. As above |
+| `texture.format` | None. XEarthLayer encodes BC1 only since 0.5.1 |
+| `fuse.macos_backend` | None. macOS mounts through macFUSE's FSKit backend only since 0.5.1 |
 
 To remove them:
 
