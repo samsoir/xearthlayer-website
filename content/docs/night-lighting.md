@@ -10,9 +10,22 @@ Ortho scenery in X-Plane has always gone dark at night. X-Plane lights its terra
 
 ![DA42 over San Francisco Bay Peninsula flying towards San Jose](/images/night-lights/DA42_sf_bay.webp)
 
-Urban ground glows where your X-Plane art and NASA's night lights agree a city is, with soft edges between neighbourhoods and a street pattern that does not visibly repeat. Some neighbourhoods are lit with white LED street lighting rather than sodium orange, more often downtown and in industrial areas than in suburbs, at a share and colour temperature set by the region: warmer in Europe, Asia and Oceania, cooler in the Americas and Africa. Brightness follows the real world, so a large city is brighter than a small one and open country stays dark.
+Urban ground glows where your X-Plane art and NASA's night lights agree a city is, with soft edges between neighbourhoods and a street pattern that does not visibly repeat. Most of a city is lit a warm neutral LED white, as most cities that have converted their street lighting look from the air: residential streets most of all, about four in five neighbourhoods, at around 4000 K, and downtown at around 4500 K. The districts that remain sodium are a soft amber. The share and colour vary a little by region. Brightness follows the real world, so a large city is brighter than a small one and open country stays dark. Distant towns keep their light and colour rather than fading to orange.
 
-Close to the aircraft the lit layer fades out in two steps and switches off, because that is where X-Plane's own 3D lights take over. The handover happens at the same distance at every texture quality setting.
+Motorways and main roads carry chains of street lamps, described under [Road lights](#road-lights) below.
+
+Close to the aircraft the lit layer fades to a quarter of its light in two steps, then switches off right around it, because that is where X-Plane's own 3D lights take over. The handover happens at the same distance at every texture quality setting.
+
+## Road lights
+
+Lit textures show street lamps along the roads the simulator actually draws. XEarthLayer reads them from the scenery X-Plane loads for each area, in the order your `scenery_packs.ini` gives it: the road overlays, such as SimHeaven X-World Pro, and airport packs, with each pack's road exclusions honoured as X-Plane honours them.
+
+- **Motorways and main roads are lit**, the roads X-Plane lines with street lamps, as a regular chain of lamps like the simulator's own rather than a continuous band. Residential streets keep the city light around them, as X-Plane lights them with their houses.
+- **In towns the lamps sit on top of the city light**, and between towns they stay faint.
+- **Their colour follows the city light around them**: white where a neighbourhood is LED, soft amber where it is sodium.
+- **Global Scenery's own roads are not used.** X-Plane draws the roads of only one base mesh per area, which is XEarthLayer's own wherever it serves night textures, so an area with no road overlay has no road lights, as it has no roads in the simulator. There is no setting for it.
+
+Roads are read when X-Plane loads an area, before its night textures are needed. The roads of compressed overlays are kept in the night lighting disk cache, so each is decompressed once.
 
 ## Where the light comes from
 
@@ -29,6 +42,7 @@ When X-Plane asks for a lit texture, XEarthLayer bakes it on your machine from t
 ## What it needs
 
 - **A 0.5.0 scenery package.** The old continental packages carry no recipes. Packages without them are unaffected: their terrain names no lit texture, so X-Plane never asks for one.
+- **A road overlay for road lights.** Street lamps come from the road overlays and airport packs in your Custom Scenery, X-World Pro and others. Without one, cities are still lit but roads between them are not.
 - **An X-Plane installation behind your Custom Scenery folder.** If XEarthLayer cannot find it, lit textures stay dark whatever the setting says, and the dashboard's Status pane says so.
 - **X-Plane's texture quality setting is read once at startup**, so a change to it takes effect on the next start.
 
@@ -37,11 +51,11 @@ When X-Plane asks for a lit texture, XEarthLayer bakes it on your machine from t
 | Resource | Cost |
 |---|---|
 | CPU | About 150 ms per lit texture, on its own small set of permits apart from the ortho pipeline |
-| Memory | 256 MB for generated textures |
+| Memory | 15% of `cache.memory_size`, taken from it. Below about 1.7 GB, where that would be less than 256 MB, 256 MB on top of it instead |
 | Disk | 5% of `cache.disk_size`, reserved whenever night lighting is enabled, whether or not any installed package carries recipes |
 | Video memory | About 2.8 MB uploaded per ZL16 lit texture, whatever the quality setting |
 
-Every disk entry carries a fingerprint of what it was built from: the generator version, your brightness setting, your Laminar art and the recipe files. An X-Plane update, a package update or a brightness change regenerates the affected textures on their own. You never need to clear the cache for it.
+Every disk entry carries a fingerprint of what it was built from: the generator version, your brightness setting, your Laminar art, the recipe files and the scenery packs that provide the roads. An X-Plane update, a package update, a brightness change or a change to your road overlays regenerates the affected textures on their own. You never need to clear the cache for it. Night lighting saved on disk by 0.5.0 is generated again the first time it is needed after upgrading, so the first night flight in each area does more work.
 
 ## Settings
 
@@ -60,7 +74,9 @@ Night lighting is on by default. Turn it off if you would rather have the disk b
 
 ## Checking it is working
 
-The dashboard's Status pane has a line for night lighting. It reads enabled or disabled, or warns that the X-Plane installation could not be found and dark textures are being served. If the line is green and your cities are still dark, you are either very close to the ground (the layer fades out near the aircraft on purpose) or flying an old package.
+The dashboard's Status pane has a line for night lighting. It reads enabled or disabled, or warns that the X-Plane installation could not be found and dark textures are being served. If the line is green and your cities are still dark, you are either very close to the ground (the layer fades out near the aircraft on purpose) or flying an old package. If cities are lit but roads are not, check that a road overlay, such as X-World Pro, covers the area.
+
+With `xearthlayer run --debug`, the flight log gets a `Night lighting: summary` line every minute in which night textures were read: how each read was served (from memory, from the disk cache, generated, or dark) and how long it took.
 
 ## Attribution
 
