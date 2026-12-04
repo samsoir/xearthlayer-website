@@ -65,4 +65,4 @@ Satellite imagery is sourced from various providers including:
 
 ## License
 
-XEarthLayer is released under the [MIT License](https://opensource.org/licenses/MIT).
+XEarthLayer is free software, released under the [GNU General Public License, version 3 or later](https://www.gnu.org/licenses/gpl-3.0.html) (GPL-3.0-or-later). Releases up to and including 0.5.1-beta.2 were released under the [MIT License](https://opensource.org/licenses/MIT) and remain available under it.

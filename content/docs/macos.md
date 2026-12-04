@@ -1,20 +1,20 @@
 ---
 title: "XEarthLayer on macOS"
-description: "Install macFUSE, approve it once, then install XEarthLayer with the installer package, Homebrew or the Apple Silicon tarball."
+description: "Install macFUSE, turn it on once, then install XEarthLayer with the installer package, Homebrew or the Apple Silicon tarball."
 weight: 25
 ---
 
-XEarthLayer runs natively on Apple Silicon Macs. It presents scenery to X-Plane through a virtual filesystem, which on macOS is provided by [macFUSE](https://macfuse.io). Installing macFUSE involves a one-time security approval, after which XEarthLayer installs and runs like any other command-line tool.
+XEarthLayer runs natively on Apple Silicon Macs. It presents scenery to X-Plane through a virtual filesystem, which on macOS is provided by [macFUSE](https://macfuse.io). macFUSE needs to be turned on once in System Settings, after which XEarthLayer installs and runs like any other command-line tool.
 
 ## Requirements
 
-- macOS 12 or later on an Apple Silicon Mac
-- [macFUSE](https://macfuse.io) 5.x or later
+- macOS 15.4 or later on an Apple Silicon Mac
+- [macFUSE](https://macfuse.io) 5.3.3 or later
 - X-Plane 12.4.0 or later
 
 ## Installing macFUSE
 
-macFUSE ships as a kernel extension, so macOS asks you to approve it. On Apple Silicon that takes two steps: first allow third-party kernel extensions at all, then approve macFUSE.
+XEarthLayer mounts its scenery through macFUSE's FSKit backend. There is no kernel extension to approve and nothing to change in Recovery: you install macFUSE and turn it on once in System Settings.
 
 ### 1. Install the package
 
@@ -22,22 +22,38 @@ macFUSE ships as a kernel extension, so macOS asks you to approve it. On Apple S
 brew install --cask macfuse
 {{< /code >}}
 
-Or download the installer from [macfuse.io](https://macfuse.io) and run it.
+Or download the installer from [macfuse.io](https://macfuse.io) and run it. If you already have macFUSE 5.3.3 or later, keep it.
 
-### 2. Allow kernel extensions (Apple Silicon)
+### 2. Turn on the file system extension
 
-1. Shut the Mac down completely.
-2. Press and **hold** the power button until "Loading startup options" appears, then choose **Options** to boot into Recovery.
-3. Open **Utilities → Startup Security Utility**, select your startup disk, and choose **Reduced Security** with **"Allow user management of kernel extensions from identified developers"** checked.
-4. Restart into macOS.
+1. Open **System Settings → General → Login Items & Extensions**.
+2. Scroll to **Extensions** and click the **ⓘ** next to **File System Extensions**.
+3. Turn on **macFUSE (local)**. System Settings may list both **macFUSE** and **macFUSE (local)**. XEarthLayer needs **macFUSE (local)**.
 
-### 3. Approve macFUSE
+That is all macFUSE needs, unless X-Plane is on an external drive. If the extension is off, the mount fails and the error says so. XEarthLayer checks for macFUSE every time it starts and points back here if it is missing or too old.
 
-1. Open **System Settings → Privacy & Security**.
-2. Under Security, a message says system software from developer **"Benjamin Fleischer"** (the macFUSE developer) was blocked. Click **Allow**. macOS may ask you to **Enable System Extensions** and restart.
-3. Restart when prompted.
+{{< callout type="info" >}}
+**Coming from XEarthLayer 0.5.0?** You no longer need the kernel extension you approved for it. Steps 1 and 2 are still needed, because approving the kernel extension does not turn on the file system extension.
+{{< /callout >}}
 
-If the approval prompt never appears, re-run the macFUSE installer after the Recovery steps. XEarthLayer checks for macFUSE every time it starts and points back here if it is missing or unapproved.
+### 3. X-Plane on an external drive
+
+If X-Plane, and so its `Custom Scenery` folder where XEarthLayer mounts, is on an external drive under `/Volumes`, two more things are needed. X-Plane on the internal disk needs neither.
+
+**Give `fskitd` Full Disk Access.** The FSKit mount is made by macOS's `fskitd` daemon, which needs Full Disk Access to reach a folder on an external volume. Without it, the mount fails.
+
+1. Open **System Settings → Privacy & Security → Full Disk Access**.
+2. Click **+**, press `Cmd+Shift+G` (the file picker hides `/usr/libexec`) and enter `/usr/libexec/fskitd`.
+3. Make sure the new **fskitd** entry is switched on, then start XEarthLayer again.
+
+**Turn ownership on for the drive.** `fskitd` only mounts on a folder owned by the user starting XEarthLayer. Drives formatted for sharing between Macs often have ownership turned off ("Ignore ownership on this volume" in the drive's Get Info window), and on such a drive every file belongs to user 99, whatever `ls` shows. XEarthLayer checks this at startup and stops with the command to fix it:
+
+{{< code lang="bash" copy="true" >}}
+diskutil info "/Volumes/<drive>" | grep Owners
+sudo diskutil enableOwnership "/Volumes/<drive>"
+{{< /code >}}
+
+`Owners: Disabled` means ownership is off. A mount folder made while ownership was off keeps user 99 after ownership is turned on, so XEarthLayer recreates its empty mount folder before every mount. That part needs no action.
 
 XEarthLayer installs one of three ways. The installer package needs no terminal, Homebrew keeps it up to date with `brew upgrade`, and the tarball puts the binary wherever you like. Choose one.
 
@@ -49,7 +65,7 @@ Download [{{< download-file "macos_pkg" >}}]({{< download-url "macos_pkg" >}}), 
 xearthlayer --version
 {{< /code >}}
 
-The package is signed with the project's Developer ID Installer certificate and notarized by Apple, with the ticket stapled to it. It installs without a network connection, and the command runs straight away with no first-run check. The binary inside is the same signed file as the one in the tarball.
+The package is signed with the project's Developer ID Installer certificate and notarized by Apple, with the ticket stapled to it. It installs without a network connection, and the command runs straight away with no first-run check. The binary inside is the same signed file as the one in the tarball. The installer refuses a Mac older than macOS 15.4.
 
 To update, install the next release's package over it. To remove it:
 
@@ -71,7 +87,7 @@ brew install --cask xearthlayer/tap/xearthlayer
 
 That installs the latest stable release, and `brew upgrade` keeps it current. To follow pre-releases (dev, alpha, beta and rc builds) install `xearthlayer/tap/xearthlayer@prerelease` instead. The two casks conflict, so a Mac is on one channel at a time.
 
-The cask depends on the `macfuse` cask. If macFUSE is already installed from its own installer, add `--skip-cask-deps`. The approval steps above still apply.
+The cask depends on the `macfuse` cask. If macFUSE is already installed from its own installer, add `--skip-cask-deps`. Turning on the file system extension, above, still applies.
 
 {{< callout type="info" >}}
 Naming the cask in full, `xearthlayer/tap/xearthlayer`, trusts that one cask and nothing else in the tap. Homebrew applies its download quarantine to every cask, which is why XEarthLayer's binaries are signed and notarized.
@@ -125,6 +141,19 @@ Apple Silicon has one GPU, shared with X-Plane's Metal renderer. XEarthLayer the
 
 Finder shows a mounted volume's name in place of the folder it is mounted on. XEarthLayer names its volume after the mount point, so the ortho mount appears in Custom Scenery as `zzXEL_ortho`, the same name X-Plane and the terminal see.
 
+### Checking the mount
+
+`xearthlayer diagnostics` has a macFUSE section. It reads the system rather than asking XEarthLayer, so it works while `xearthlayer run` is up in another terminal:
+
+{{< code lang="text" copy="false" >}}
+## macFUSE
+Version: 5.5.0
+MFMount framework: yes
+Mounted: FSKit, /Users/you/X-Plane 12/Custom Scenery/zzXEL_ortho
+{{< /code >}}
+
+`Version: not installed` or `MFMount framework: no` means macFUSE is missing or older than 5.3.3. `Mounted: no XEarthLayer volume` while XEarthLayer is running means the mount did not happen, and the log says why. The same check by hand is `mount | grep zzXEL_ortho`, whose line should include `fskit`. The flight log also records the volume and the macFUSE version once after mounting, and warns if the volume is missing or not served by FSKit. Include the diagnostics section when you report a macOS problem.
+
 ### Stale mount recovery
 
 If XEarthLayer is killed without unmounting (a crash, a force-quit), macFUSE leaves a stale mount behind and the next run would fail with "Device not configured (os error 6)". XEarthLayer detects this at startup and force-unmounts the stale mount point itself. To do it by hand:
@@ -143,9 +172,12 @@ Either run XEarthLayer from a Terminal on the Mac (Screen Sharing counts), or gr
 
 | Symptom | Fix |
 |---------|-----|
-| `mount_macfuse: the file system is not available (255)` | macFUSE is not approved. Redo [Installing macFUSE](#installing-macfuse) |
-| "System extension blocked" notification | System Settings → Privacy & Security → Allow, then restart |
-| No approval option appears | Boot into Recovery and enable Reduced Security with kernel extension management first |
+| `the macFUSE file system extension needs approval` | Turn on **macFUSE (local)** under File System Extensions. See [Installing macFUSE](#installing-macfuse) |
+| `MFMount.framework could not be loaded`, or `MFMount.framework has no ...` | macFUSE is older than 5.3.3, or missing. Update it from [macfuse.io](https://macfuse.io) |
+| The mount fails with X-Plane on an external drive | Give `/usr/libexec/fskitd` Full Disk Access. See [X-Plane on an external drive](#3-x-plane-on-an-external-drive) |
+| `The drive holding Custom Scenery ignores ownership` at startup | Turn ownership on for the drive. See [X-Plane on an external drive](#3-x-plane-on-an-external-drive) |
+| The mount fails with `mount(8) returned 69` or `Resource temporarily unavailable (os error 35)` | macFUSE's generic mount failure. The cause is in `fskitd`'s log: `log show --last 5m --predicate 'process == "fskitd"'`. Usually the file system extension is off, or one of the external drive steps is missing |
+| Not sure which macFUSE is installed, or whether the volume is mounted | Run `xearthlayer diagnostics`. See [Checking the mount](#checking-the-mount) |
 | "Device not configured (os error 6)" on mount | A stale mount from a previous run. Recovered automatically at startup; see [Stale mount recovery](#stale-mount-recovery) |
-| macFUSE stops working after a macOS upgrade | Re-run the macFUSE installer and approve the extension again |
+| macFUSE stops working after a macOS upgrade | Re-run the macFUSE installer and check **macFUSE (local)** is still on under File System Extensions |
 | Mount succeeds but reads fail with `Operation not permitted` | You are probably over SSH. See [Reading a mount over SSH](#reading-a-mount-over-ssh) |
