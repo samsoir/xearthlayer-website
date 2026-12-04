@@ -1,10 +1,10 @@
 +++
 title = 'XEarthLayer 0.5.1 released'
 description = 'No more kernel extension on the Mac. XEarthLayer 0.5.1 lights motorways and main roads at night, makes cities whiter, adds a network setting for home routers, keeps distant scenery bright, doubles the speed of the GPU encoder and moves to the GPL.'
-date = 2026-12-04T20:00:00-08:00
+date = 2026-12-04T13:00:00-08:00
 author = 'XEarthLayer Team'
 tags = ['release']
-draft = true
+draft = false
 +++
 
 {{< lead >}}
