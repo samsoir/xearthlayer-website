@@ -107,7 +107,7 @@ Each imagery provider keeps its own tiles and its own downloaded chunks, in a fo
 
 ### Network Connections
 
-Controls how many network connections XEarthLayer opens at once. It downloads each scenery tile as 256 image chunks in parallel and keeps many connections open to the imagery servers. Some home routers and modems cannot track that many connections and drop the whole network rather than refusing new ones.
+Controls how many network connections XEarthLayer opens at once. It downloads each scenery tile as 256 image chunks in parallel and keeps connections open to the imagery servers, so during a scene load it can have a thousand requests in flight. Some home routers and internet provider boxes cannot track that many connections and drop the whole network rather than refusing new ones.
 
 {{< code lang="ini" copy="true" >}}
 [network]
@@ -117,15 +117,30 @@ connections = high
 | Level | Connections | For |
 |-------|-------------|-----|
 | `max` | All that XEarthLayer is designed for (the limits of 0.5.0 and earlier) | Prosumer or enterprise network hardware (Ubiquiti, Cisco, Juniper, QNAP and the like) |
-| `high` (default) | 80% of `max` | Capable home routers (TP-Link, Netgear, Asus, Eero, Google, Wyze and the like) |
-| `low` | 65% of `max` | Older or low spec home routers with limited bandwidth |
+| `high` (default) | 75% of `max` | Capable home routers (TP-Link, Netgear, Asus, Eero, Google, Wyze and the like) |
+| `medium` | 50% of `max` | The router or box your internet provider supplied, and mid-range home routers |
+| `low` | 25% of `max` | Older or low spec routers, and any network that drops out at a higher level |
 
-The level scales every connection limit together: imagery requests for the tiles X-Plane is waiting on, imagery requests for prefetch, the idle connections kept open to each imagery server, and package part downloads. At `max`, XEarthLayer allows up to 1,024 imagery requests at once for X-Plane's tiles and as many again for prefetch; `high` allows 820 and `low` 666.
+The level scales every connection limit together, rounded up:
 
-Lower levels load scenery more slowly, so tiles show their placeholder for longer when X-Plane needs many at once. If your network drops out while XEarthLayer is running, choose `low`. The setup wizard asks for this, and warns when you choose `max`. A change takes effect the next time `xearthlayer run` starts, and for the package manager on its next download.
+| Limit | `max` | `high` | `medium` | `low` |
+|-------|-------|--------|----------|-------|
+| Imagery requests for the tiles X-Plane is waiting on | 1,024 | 768 | 512 | 256 |
+| Imagery requests for prefetch | 1,024 | 768 | 512 | 256 |
+| Idle connections kept open to each imagery server | 1,024 | 768 | 512 | 256 |
+| Package part downloads (`concurrent_downloads` = 5) | 5 | 4 | 3 | 2 |
+| Package part downloads (`concurrent_downloads` = 10) | 10 | 8 | 5 | 3 |
+
+It changes only how many connections XEarthLayer opens, not how much of your CPU or disk it uses.
+
+Lower levels load scenery more slowly, so tiles show their placeholder for longer when X-Plane needs many at once. The setup wizard asks for the level, explains what a network dropping out looks like, and warns when you choose `max`. A change takes effect the next time `xearthlayer run` starts, and for the package manager on its next download.
+
+{{< callout type="warning" >}}
+**If your whole network drops out while XEarthLayer is downloading**, this is the setting to change. Lower it one step at a time, `medium` first and then `low`: `xearthlayer config set network.connections medium`. See [My router or network drops out](/docs/faq/#my-router-or-network-drops-out-while-xearthlayer-is-running) for how to recognise it.
+{{< /callout >}}
 
 {{< callout type="info" >}}
-The default is `high`, so from 0.5.1 XEarthLayer opens a fifth fewer connections than 0.5.0 did. To keep the old limits on network hardware that handles them, run `xearthlayer config set network.connections max`.
+From 0.5.2, `high` opens 75% of `max` (80% in 0.5.1), and `low` opens 25% (65% in 0.5.1). To keep the old limits on network hardware that handles them, run `xearthlayer config set network.connections max`.
 {{< /callout >}}
 
 ---

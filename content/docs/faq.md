@@ -277,13 +277,47 @@ When using the same GPU for both X-Plane rendering and XEarthLayer texture encod
 
 ### My router or network drops out while XEarthLayer is running
 
-XEarthLayer downloads each scenery tile as 256 image chunks in parallel and keeps many connections open to the imagery servers. Some home routers and modems cannot track that many connections and drop the whole network. Lower the number of connections XEarthLayer opens:
+If the internet stops for everyone in the house while XEarthLayer is downloading scenery, XEarthLayer is opening more connections than your router can keep track of. The fix is one setting, `network.connections`.
 
-```bash
+#### How to recognise it
+
+- The whole network drops out, not only this computer: other devices lose the internet too, and the router or the box your internet provider supplied may restart.
+- It happens while XEarthLayer is downloading, most often during the first scene load of a flight, when X-Plane asks for hundreds of tiles at once.
+- X-Plane stalls or shows magenta tiles at the same moment, because the scenery it is waiting for can no longer be downloaded.
+- In `xearthlayer.log`, a large number of downloads time out at the same second, followed by connection errors.
+
+#### Why it happens
+
+XEarthLayer downloads each scenery tile as 256 small images in parallel. During a scene load it can have a thousand image requests in flight for the tiles X-Plane is waiting on, and as many again for prefetch. Every connection is an entry in your router's connection table. Network hardware built for it tracks tens of thousands of connections, but many home routers and internet provider boxes track far fewer, and some do not refuse new connections when the table is full: they drop the whole network instead. A fast internet connection does not help, because the limit is in the router, not the line.
+
+#### How to fix it
+
+Lower the level one step at a time until scene loads no longer take your network down. Start with `medium`:
+
+{{< code lang="bash" copy="true" >}}
+xearthlayer config set network.connections medium
+{{< /code >}}
+
+If the network still drops out, use `low`:
+
+{{< code lang="bash" copy="true" >}}
 xearthlayer config set network.connections low
-```
+{{< /code >}}
 
-`high`, the default, opens 80% of the connections XEarthLayer is designed for, and `low` 65%. Lower levels load scenery more slowly, so tiles may show their placeholder for longer at busy moments. The change takes effect the next time `xearthlayer run` starts. See [Network Connections](/docs/configuration/#network-connections).
+The change takes effect the next time `xearthlayer run` starts. You can also choose the level in step 4 of `xearthlayer setup`.
+
+| Level | Image requests in flight, per lane | For |
+|-------|------------------------------------|-----|
+| `max` | 1,024 | Prosumer or enterprise network hardware |
+| `high` (default) | 768 | Capable home routers |
+| `medium` | 512 | The router or box your internet provider supplied, and mid-range home routers |
+| `low` | 256 | Older or low spec routers, and any network that drops out at a higher level |
+
+A lower level loads scenery more slowly, so tiles show their placeholder for longer when X-Plane needs many at once. `low` still loads a whole scene: on one fibre connection whose provider box dropped out at `high`, a scene loaded from an empty cache in about six minutes at `low`, with no failed downloads and the network up throughout.
+
+#### If `low` still drops out
+
+Please [open an issue](https://github.com/samsoir/xearthlayer/issues) with the model of your router or provider box and your `xearthlayer.log`. See [Network Connections](/docs/configuration/#network-connections) for everything the setting changes.
 
 ### My cities are dark at night. Is night lighting working?
 

@@ -52,7 +52,7 @@ xearthlayer init
 
 ### `xearthlayer setup`
 
-Interactive setup wizard, recommended for first-time users. Seven steps: X-Plane Custom Scenery, package location, imagery provider (a key or token is asked for only with Google Maps or Mapbox), network connections (`high` by default, with a warning if you choose `max`; see [Configuration](../configuration/#network-connections)), cache location and sizes, DDS encoding (GPU selection only when two GPUs are found), and third-party scenery (detects SimHeaven X-World Pro and asks whether to give it priority). It offers to open the package manager when it finishes.
+Interactive setup wizard, recommended for first-time users. Seven steps: X-Plane Custom Scenery, package location, imagery provider (a key or token is asked for only with Google Maps or Mapbox), network connections (`max`, `high`, `medium` or `low`, `high` by default, with a warning if you choose `max`; see [Configuration](../configuration/#network-connections)), cache location and sizes, DDS encoding (GPU selection only when two GPUs are found), and third-party scenery (detects SimHeaven X-World Pro and asks whether to give it priority). It offers to open the package manager when it finishes.
 
 {{< code lang="bash" copy="true" >}}
 xearthlayer setup

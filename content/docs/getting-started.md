@@ -112,6 +112,12 @@ shell so it takes precedence over the system compiler.
 
 If this is a fresh install, skip ahead to [Initial Setup](#initial-setup).
 
+### From 0.5.1
+
+Your configuration, packages and cache carry over unchanged.
+
+- **`network.connections` opens fewer connections at the same level.** `high`, the default, opens 75% of `max` (80% before), and `low` opens 25% (65% before). A new level, `medium`, opens 50%. If your network dropped out with 0.5.1, try `medium` or `low`; see [My router or network drops out](../faq/#my-router-or-network-drops-out-while-xearthlayer-is-running). To keep the old limits on network hardware that handles them, run `xearthlayer config set network.connections max`.
+
 ### From 0.5.0
 
 Your configuration, packages and cache carry over. Bring the configuration up to date, which adds the new `[network]` section and removes `texture.format` and `fuse.macos_backend`, settings that no longer exist:
@@ -121,7 +127,7 @@ xearthlayer config upgrade
 {{< /code >}}
 
 - **On a Mac**, XEarthLayer no longer uses macFUSE's kernel extension. It needs macOS 15.4 or later, macFUSE 5.3.3 or later, and **macFUSE (local)** turned on under File System Extensions, which approving the kernel extension did not do. See [Installing macFUSE](../macos/#installing-macfuse).
-- **`network.connections` is `high` by default**, so XEarthLayer opens a fifth fewer connections than 0.5.0 did. On prosumer or enterprise network hardware, `xearthlayer config set network.connections max` keeps the old limits. See [Network Connections](../configuration/#network-connections).
+- **`network.connections` is `high` by default**, so XEarthLayer opens a quarter fewer connections than 0.5.0 did. On prosumer or enterprise network hardware, `xearthlayer config set network.connections max` keeps the old limits. See [Network Connections](../configuration/#network-connections).
 - **Settings are checked when XEarthLayer starts.** A value in `config.ini` outside its range stops XEarthLayer with a message naming the setting and its range. Correct it as the message says.
 - **The first start downloads some imagery again.** Downloaded imagery is now kept per imagery provider, and the old shared imagery is deleted in the background. Tiles already built stay in the cache.
 - **Night lighting saved on disk is generated again** the first time it is needed, so the first night flight in each area does more work.
@@ -156,7 +162,7 @@ xearthlayer setup
    1. Your X-Plane Custom Scenery folder, auto-detected where it can be
    2. Where to keep scenery packages
    3. Which imagery provider to stream. The five that need no account are offered first; a key or token is asked for only with Google Maps or Mapbox
-   4. How many network connections to open at once: High, the default, for capable home routers, Max only for prosumer or enterprise network hardware, Low for older or low spec routers
+   4. How many network connections to open at once: High, the default, for capable home routers, Medium for the router or box your internet provider supplied, Low for older or low spec routers, and Max only for prosumer or enterprise network hardware. If your whole network ever drops out while XEarthLayer downloads, this is the setting to lower
    5. Where to keep the tile cache, and how much memory and disk to give it, sized from your hardware
    6. How to encode textures. GPU encoding is offered only when there are at least two GPUs
    7. Whether to give SimHeaven X-World Pro priority over XEarthLayer's overlays, if it is installed
