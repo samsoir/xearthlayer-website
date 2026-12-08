@@ -7,15 +7,17 @@ tags = ['release']
 draft = false
 +++
 
+![XEarthLayer 0.5.1 night lighting looking down on the San Francisco Bay Area over Oakland, California](/images/news/0.5.1-night-lights.png)
+
 {{< lead >}}
-XEarthLayer 0.5.1 is out. On the Mac it no longer needs macFUSE's kernel extension, so there is no Recovery step and no lowering of your Mac's security. At night, motorways and main roads now carry street lamps and cities are lit a whiter, more natural light. There is also a new setting for home routers that struggle with many connections, distant scenery that keeps its brightness, a GPU encoder about twice as fast, and a new license.
+XEarthLayer 0.5.1 is officially out. The macOS version no longer needs macFUSE's kernel extension, so there is no Recovery step or reducing of your Mac's security. At night, motorways and main roads now carry street lamps and cities are lit a whiter, more natural light. There are also changes to how distant scenery draws to keep its brightness, and a GPU encoder about twice as fast.
 {{< /lead >}}
 
 XEarthLayer 0.5.1 is available from the [downloads page](/#download) or the [GitHub release](https://github.com/samsoir/xearthlayer/releases/tag/v0.5.1).
 
 ## No more kernel extension on the Mac
 
-Until now, setting up XEarthLayer on an Apple Silicon Mac meant booting into Recovery, lowering the Mac's security and approving macFUSE's kernel extension. That is gone. XEarthLayer now mounts its scenery through macFUSE's FSKit backend, which needs no kernel extension at all.
+Until now, setting up XEarthLayer on an Apple Silicon Mac meant booting into Recovery, lowering the Mac's security and approving macFUSE's kernel extension. XEarthLayer now mounts its scenery through macFUSE's FSKit backend, which needs no kernel extension at all.
 
 You install macFUSE and turn on **macFUSE (local)** once, under System Settings → General → Login Items & Extensions → File System Extensions. XEarthLayer 0.5.1 needs macOS 15.4 or later and macFUSE 5.3.3 or later. If X-Plane lives on an external drive, there are two more steps, and XEarthLayer checks the drive's ownership setting at startup and prints the command that fixes it.
 
@@ -31,16 +33,6 @@ Cities look closer to what you see from an airliner. Most neighbourhoods are now
 
 Night textures are also generated in about half the time and are ready sooner during a scene load. See the [night lighting guide](/docs/night-lighting/#road-lights) for how road lights work.
 
-## A setting for home routers
-
-XEarthLayer downloads every scenery tile as 256 image pieces at once and keeps many connections open. Some home routers and modems cannot keep track of that many connections and drop the whole network. The new `network.connections` setting fixes that:
-
-- `max` opens every connection XEarthLayer is designed for, as 0.5.0 did. It needs prosumer or enterprise network hardware.
-- `high`, the default, opens 80% as many and suits capable home routers.
-- `low` opens 65% as many, for older or low spec routers.
-
-Because the default is `high`, XEarthLayer now opens a fifth fewer connections than before. `xearthlayer setup` asks for the level, and `xearthlayer config set network.connections max` brings back the old limits. See [Network Connections](/docs/configuration/#network-connections). Thanks to [@Fshrink](https://github.com/Fshrink) for reporting the router that dropped out.
-
 ## Sharper distant scenery
 
 X-Plane draws distant terrain with smaller versions of each texture, and each was built by averaging the stored pixel values, which are not proportional to light. Every smaller version came out a little darker than the one above it, most of all in towns, on rock and along coasts. On 40 tiles of the San Francisco Bay Area, an eighth of the light was gone by the eighth level.
@@ -50,10 +42,6 @@ They are now averaged as light, so distant towns, hills and coastlines keep the 
 ## A faster GPU encoder
 
 If you encode on a second GPU with `texture.compressor = gpu`, the encoder is about twice as fast. The GPU now builds each tile's smaller levels itself and takes a whole tile in one step. On the laptop it was measured on, a tile X-Plane is waiting for is ready in about 9 ms instead of 17. Tiles X-Plane is waiting for no longer queue behind prefetch, and if the GPU fails mid-flight XEarthLayer carries on with the CPU encoder and says so on the dashboard.
-
-## A new license
-
-XEarthLayer is now licensed under the GNU General Public License, version 3 or later. The GPL keeps XEarthLayer and the work built on it open, and lets it use GPL components such as those a Windows port needs. Nothing changes in how XEarthLayer works, and releases up to 0.5.1-beta.2 remain available under the MIT License. Thank you to [@dlicudi](https://github.com/dlicudi), [@mmaechtel](https://github.com/mmaechtel) and [@zodiac1214](https://github.com/zodiac1214), who agreed to the change.
 
 ## Also in this release
 
