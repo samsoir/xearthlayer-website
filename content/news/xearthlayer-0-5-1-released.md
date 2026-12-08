@@ -7,10 +7,10 @@ tags = ['release']
 draft = false
 +++
 
-![XEarthLayer 0.5.1 night lighting looking down on the San Francisco Bay Area over Oakland, California](/images/0.5.1-night-lights.png)
+![XEarthLayer 0.5.1 night lighting looking down on the San Francisco Bay Area over Oakland, California](/images/news/0.5.1-night-lights.png)
 
 {{< lead >}}
-XEarthLayer 0.5.1 is officially out. The macOS version no longer needs macFUSE's kernel extension, so there is no Recovery step or reducing of your Mac's security. At night, motorways and main roads now carry street lamps and cities are lit a whiter, more natural light. There is also changes to how distant scenery draws to keep its brightness, and a GPU encoder about twice as fast.
+XEarthLayer 0.5.1 is officially out. The macOS version no longer needs macFUSE's kernel extension, so there is no Recovery step or reducing of your Mac's security. At night, motorways and main roads now carry street lamps and cities are lit a whiter, more natural light. There are also changes to how distant scenery draws to keep its brightness, and a GPU encoder about twice as fast.
 {{< /lead >}}
 
 XEarthLayer 0.5.1 is available from the [downloads page](/#download) or the [GitHub release](https://github.com/samsoir/xearthlayer/releases/tag/v0.5.1).
