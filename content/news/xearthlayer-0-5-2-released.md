@@ -1,10 +1,10 @@
 +++
 title = 'XEarthLayer 0.5.2 released'
 description = "XEarthLayer 0.5.2 downloads imagery over HTTP/2 with fewer connections, encodes on the CPU and GPUs together, and steps prefetch back when X-Plane's frame rate drops."
-date = 2027-01-01T12:00:00-08:00
+date = 2027-01-01T08:00:00-08:00
 author = 'XEarthLayer Team'
 tags = ['release']
-draft = true
+draft = false
 +++
 
 {{< lead >}}
