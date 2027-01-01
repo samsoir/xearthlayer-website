@@ -87,6 +87,8 @@ X-Plane 12 offers extensive graphics customization, but pushing every slider to 
 
 Start with X-Plane's default settings for your hardware tier, then adjust individual options based on what you observe. Monitor your framerate in different scenarios—cold and dark at a busy airport, cruise over varied terrain, approach into a detailed city—and tune settings accordingly.
 
+XEarthLayer slows its prefetch whenever X-Plane runs below 30 fps, and opens it again once the frame rate recovers; the tiles X-Plane is waiting for are never slowed. While it does, the dashboard's Prefetch line reads `Throttled (frame rate)`. If it reads that for much of a flight, scenery ahead of you is prepared later than it could be, and easing the settings above gives prefetch room again. A simulator that never reaches 30 fps, in VR or with heavy scenery, is judged against its own frame rate instead. See [How It Works](/docs/how-it-works/#prefetching).
+
 <div class="callout callout--info">
   <svg class="callout__icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="10"></circle>
@@ -99,7 +101,7 @@ Start with X-Plane's default settings for your hardware tier, then adjust indivi
 </div>
 
 {{< callout type="info" >}}
-XEarthLayer reads aircraft telemetry from X-Plane 12.4.0 or later via the Web API. No configuration is required. On earlier releases the connection is never made and prefetch does not run; scenery still streams on demand. See [Getting Started](/docs/getting-started/).
+XEarthLayer reads aircraft telemetry and the frame rate from X-Plane 12.4.0 or later via the Web API. Prefetch needs it for the aircraft's position, and the frame-rate governor for the frame rate. No configuration is required as long as X-Plane's Web API is not disabled. It answers on port 8086 by default; if you run it on another port, set `prefetch.web_api_port` to match. On earlier releases the connection is never made and prefetch does not run; scenery still streams on demand. See [Getting Started](/docs/getting-started/).
 {{< /callout >}}
 
 ## Recommended Add-ons

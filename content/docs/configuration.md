@@ -107,7 +107,7 @@ Each imagery provider keeps its own tiles and its own downloaded chunks, in a fo
 
 ### Network Connections
 
-Controls how many network connections XEarthLayer opens at once. It downloads each scenery tile as 256 image chunks in parallel and keeps many connections open to the imagery servers. Some home routers and modems cannot track that many connections and drop the whole network rather than refusing new ones.
+Controls how many network connections XEarthLayer opens at once. It downloads each scenery tile as 256 image chunks in parallel and keeps connections open to the imagery servers, so during a scene load it can have a thousand requests in flight. Some home routers and internet provider boxes cannot track that many connections and drop the whole network rather than refusing new ones.
 
 {{< code lang="ini" copy="true" >}}
 [network]
@@ -117,15 +117,32 @@ connections = high
 | Level | Connections | For |
 |-------|-------------|-----|
 | `max` | All that XEarthLayer is designed for (the limits of 0.5.0 and earlier) | Prosumer or enterprise network hardware (Ubiquiti, Cisco, Juniper, QNAP and the like) |
-| `high` (default) | 80% of `max` | Capable home routers (TP-Link, Netgear, Asus, Eero, Google, Wyze and the like) |
-| `low` | 65% of `max` | Older or low spec home routers with limited bandwidth |
+| `high` (default) | 75% of `max` | Capable home routers (TP-Link, Netgear, Asus, Eero, Google, Wyze and the like) |
+| `medium` | 50% of `max` | The router or box your internet provider supplied, and mid-range home routers |
+| `low` | 25% of `max` | Older or low spec routers, and any network that drops out at a higher level |
 
-The level scales every connection limit together: imagery requests for the tiles X-Plane is waiting on, imagery requests for prefetch, the idle connections kept open to each imagery server, and package part downloads. At `max`, XEarthLayer allows up to 1,024 imagery requests at once for X-Plane's tiles and as many again for prefetch; `high` allows 820 and `low` 666.
+The level scales every connection limit together, rounded up:
 
-Lower levels load scenery more slowly, so tiles show their placeholder for longer when X-Plane needs many at once. If your network drops out while XEarthLayer is running, choose `low`. The setup wizard asks for this, and warns when you choose `max`. A change takes effect the next time `xearthlayer run` starts, and for the package manager on its next download.
+| Limit | `max` | `high` | `medium` | `low` |
+|-------|-------|--------|----------|-------|
+| Imagery requests for the tiles X-Plane is waiting on | 1,024 | 768 | 512 | 256 |
+| Imagery requests for prefetch | 1,024 | 768 | 512 | 256 |
+| Idle connections kept open to each imagery server (HTTP/1.1 servers only) | 1,024 | 768 | 512 | 256 |
+| Package part downloads (`concurrent_downloads` = 5) | 5 | 4 | 3 | 2 |
+| Package part downloads (`concurrent_downloads` = 10) | 10 | 8 | 5 | 3 |
+
+From 0.5.2 the level sets how many imagery requests are in flight, and how they travel depends on the server. Servers that speak HTTP/2 (Apple, Bing, Google, GO2, Mapbox and USGS today) carry up to 100 requests on each connection, so even `max` opens at most 21 connections to each of them, and `high` at most 16. ArcGIS answers HTTP/1.1 and takes one connection per request, as every provider did before 0.5.2, and so does Apple while it has fallen back to its MapKit JS servers. Connections still being opened count against the limit too, and are given up after 5 seconds. If your network drops out on a provider that speaks HTTP/2 at `high`, try `medium`; on ArcGIS, `low` helps most.
+
+It changes only how much of your connection XEarthLayer uses, not how much of your CPU or disk.
+
+Lower levels load scenery more slowly, so tiles show their placeholder for longer when X-Plane needs many at once. The setup wizard asks for the level, explains what a network dropping out looks like, and warns when you choose `max`. A change takes effect the next time `xearthlayer run` starts, and for the package manager on its next download.
+
+{{< callout type="warning" >}}
+**If your whole network drops out while XEarthLayer is downloading**, this is the setting to change. Lower it one step at a time, `medium` first and then `low`: `xearthlayer config set network.connections medium`. See [My router or network drops out](/docs/faq/#my-router-or-network-drops-out-while-xearthlayer-is-running) for how to recognise it.
+{{< /callout >}}
 
 {{< callout type="info" >}}
-The default is `high`, so from 0.5.1 XEarthLayer opens a fifth fewer connections than 0.5.0 did. To keep the old limits on network hardware that handles them, run `xearthlayer config set network.connections max`.
+From 0.5.2, `high` opens 75% of `max` (80% in 0.5.1), and `low` opens 25% (65% in 0.5.1). To keep the old limits on network hardware that handles them, run `xearthlayer config set network.connections max`.
 {{< /callout >}}
 
 ---
@@ -144,28 +161,75 @@ Generated tiles carry a complete mipmap chain, 13 levels for a 4096x4096 texture
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `compressor` | `ispc` | Compression backend: `software`, `ispc` (SIMD), or `gpu` (compute shader) |
-| `gpu_device` | `integrated` | GPU adapter when using `gpu` compressor: `integrated`, `discrete`, or an adapter name substring (e.g., `Radeon`, `RTX 5090`) |
+| `compressor` | `ispc` | Compression backend: `software`, `ispc` (SIMD, on the CPU), `gpu` (every tile to a GPU) or `auto` (each tile to the CPU or a GPU, whichever is expected to finish it first). Any other value stops XEarthLayer with a message when the file is read |
 
 | Backend | Speed | CPU Usage | When to Use |
 |---------|-------|-----------|-------------|
 | `software` | Slowest | High | Fallback when ISPC or GPU are unavailable |
 | `ispc` | Fast (5-10x) | High | Default. Best overall performance for most users |
-| `gpu` | Fast | Low | When an idle wgpu-compatible GPU is available for encoding |
+| `gpu` | Fast | Low | Comparing encoders: every tile waits for a GPU |
+| `auto` | Fast | Lower | When a GPU other than X-Plane's is available, such as an integrated GPU while a discrete card runs X-Plane |
 
-XEarthLayer picks the encoder by one policy. With no preference set it uses `ispc` and never a GPU. If you set `compressor = gpu`, it honours the choice, but on a machine whose only GPU is the one X-Plane renders with (every Apple Silicon Mac, any single-GPU PC) it logs a warning at startup and the dashboard's Status pane marks the Tile Processing Engine line with an amber `!`, because encoding then competes with the simulator. The setup wizard offers GPU encoding only when it finds at least two.
+With `auto`, each tile X-Plane is waiting for goes to the CPU or to one of XEarthLayer's GPUs, whichever is expected to finish it first, and prefetch tiles go to a GPU whenever one is ready, leaving the CPU to X-Plane. XEarthLayer measures each GPU at startup (a second or two, during which the CPU encodes) and keeps measuring as tiles finish, so the choice follows X-Plane's load. With `gpu`, every tile goes to a GPU and waits for it; the CPU takes a tile only after a GPU failure, or when a tile X-Plane is waiting for has waited more than two seconds. On macOS `auto` encodes on the CPU.
+
+Each GPU times two compression kernels on a test tile at startup and keeps the faster, because which one wins depends on the GPU and its driver. There is no setting for it; the figures are in the log. A GPU that fails or stops responding is taken out of use for the rest of the session, its line on the dashboard's Processors pane turns red with the reason, and its tiles are encoded on the CPU, with the same result `ispc` gives. A tile the GPU has already taken when it fails is built again on the CPU, so X-Plane does not get a magenta tile for it.
+
+Which GPUs XEarthLayer encodes on is set in the [GPU Selection](#gpu-selection) section below: by default, every GPU except the one X-Plane renders with. The dashboard's Processors pane has a line for the CPU and each GPU, with its load and the tiles it encodes per second, and the Status pane's Encoding line names the backend (`auto: CPU + 2 GPUs`, `ispc`, `gpu: Radeon 890M`).
+
+On a machine whose only GPU is the one X-Plane renders with (every Apple Silicon Mac, any single-GPU PC), `gpu` is honoured, but XEarthLayer logs a warning at startup and the Status pane marks the Encoding line with an amber `!`, because encoding then competes with the simulator. The setup wizard keeps `ispc` on such a machine.
 
 {{< callout type="tip" >}}
-GPU encoding is for systems with an integrated GPU sitting idle while a discrete card runs X-Plane. Set `gpu_device = integrated` so the iGPU encodes and the dGPU renders. On one GPU, stay on `ispc`.
+GPU encoding is for systems with a GPU sitting idle while another runs X-Plane, typically an integrated GPU beside a discrete card. Set `compressor = auto` and, if XEarthLayer has not guessed X-Plane's GPU right, run `xearthlayer config gpu`. On one GPU, stay on `ispc`.
 {{< /callout >}}
 
-Run `xearthlayer diagnostics` to see the GPU adapters XEarthLayer can use. Only Vulkan, Metal and DX12 adapters are listed; OpenGL is never probed.
+`xearthlayer run --compressor auto` (or `ispc`, `gpu`, `software`) uses another encoder for one session without changing the file.
 
 {{< code lang="ini" copy="true" >}}
 [texture]
-compressor = gpu
-gpu_device = integrated
+compressor = auto
 {{< /code >}}
+
+### GPU Selection
+
+Chooses the GPU XEarthLayer leaves to X-Plane and the GPUs it encodes on, with `texture.compressor = gpu` or `auto`. This section does not exist on macOS, where X-Plane renders with the Mac's one GPU: XEarthLayer neither writes nor reads it there, and `xearthlayer config get` and `config set` refuse its settings.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `xplane_device` | empty | The GPU X-Plane renders with: `integrated`, `discrete`, a `pci:` address or a name. One that matches several GPUs means all of them, and XEarthLayer leaves each alone. Empty: the discrete GPU when there is exactly one, else the integrated GPU. With several discrete GPUs and this empty, all of them are taken to be X-Plane's, so `auto` encodes on none of them and says so in the log |
+| `devices` | `auto` | `auto` (every GPU except X-Plane's), or a comma-separated list of `integrated`, `discrete`, `pci:` addresses or names |
+
+A GPU can be named in four ways, in either setting:
+
+- `integrated`: the integrated GPU (the Radeon in a Ryzen, for example). In `devices`, the first integrated GPU that is not X-Plane's.
+- `discrete`: the discrete GPU. In `devices`, the first discrete GPU that is not X-Plane's.
+- A name: the GPUs whose name is exactly this, ignoring case, else those whose name contains it (`Radeon`, `RTX 5090`). `RTX 4070` selects an RTX 4070 rather than an RTX 4070 Ti. In `devices`, the first of them that is not X-Plane's.
+- `pci:0000:01:00.0`, or `pci:01:00.0` as `lspci` prints it: the GPU at that PCI address. This is how two GPUs of one model are told apart; `xearthlayer diagnostics` lists each GPU's address, and the setup wizard and `xearthlayer config gpu` write it for you when two GPUs share a name.
+
+Naming X-Plane's GPU in `devices` is allowed, to compare, and warned about at startup and on the Status pane. With `compressor = gpu`, a list that selects no other GPU falls back on X-Plane's GPU, with the same warning.
+
+{{< code lang="ini" copy="true" >}}
+[gpu]
+xplane_device = NVIDIA GeForce RTX 5090
+devices = auto
+{{< /code >}}
+
+or, to choose the GPUs yourself:
+
+{{< code lang="ini" copy="true" >}}
+[gpu]
+xplane_device = NVIDIA GeForce RTX 5090
+devices = integrated, RTX 4090
+{{< /code >}}
+
+The easiest way to set both is `xearthlayer config gpu`: it lists your GPUs and asks which one X-Plane renders with and which of the others XEarthLayer may use. The setup wizard asks the same question on a machine with two GPUs or more. See [CLI Reference](../cli-reference/#xearthlayer-config-gpu).
+
+A malformed `pci:` address, or the same entry twice in `devices`, is refused when the file is read and by `xearthlayer config set`. XEarthLayer checks the rest when it starts, before anything is mounted. With `gpu`, an entry that matches no GPU, or two entries naming one GPU, stops the startup with the list of GPUs it found; with `auto`, an entry that matches no GPU is logged and left out. One line in the log names X-Plane's GPU and the GPUs XEarthLayer encodes on.
+
+Run `xearthlayer diagnostics` to see the GPU adapters XEarthLayer can use. Only Vulkan, Metal and DX12 adapters are listed; OpenGL is never probed. On a machine whose only adapter is OpenGL there is no GPU to encode on: `auto` says so and encodes on the CPU, and `gpu` stops at startup.
+
+{{< callout type="info" >}}
+In 0.5.1 this was `texture.gpu_device`. A 0.5.1 configuration loads unchanged and selects the same GPU, and `xearthlayer config upgrade` moves the setting to `gpu.devices`. 0.5.1's default, `integrated`, becomes `auto`. An old value holding a comma cannot be one entry of the new list, so it is dropped and `config upgrade` says so; run `xearthlayer config gpu` to choose again. On macOS the old setting is dropped. With `gpu` on a PC whose only GPU is discrete, XEarthLayer now encodes on it with a warning, where 0.5.1 refused to start.
+{{< /callout >}}
 
 ### Prefetch Tuning
 
@@ -200,8 +264,14 @@ The prefetch system detects three flight phases and adjusts behaviour automatica
 
 `enabled` is the only switch. `xearthlayer run --no-prefetch` turns prefetch off for one run without touching the file, and so does `xearthlayer run --no-cache`, because without the disk cache prefetched tiles would be dropped before they are needed. `prefetch.mode` was removed in 0.5.0: `mode = disabled` in an old file is read as `enabled = false`, any other value is ignored, and `xearthlayer config upgrade` rewrites it.
 
+**Frame-rate governor:**
+
+From 0.5.2, prefetch steps back when X-Plane's frame rate drops. When X-Plane runs below 30 fps for two seconds, XEarthLayer limits how fast prefetch tiles start, first to half the highest rate prefetch has kept up this session, then, every two seconds the frame rate stays low, to half the rate prefetch actually ran at, never below a tenth of that highest rate. It raises the limit a step every ten seconds X-Plane holds 30 fps, until prefetch runs freely again. A simulator that never reaches 30 fps (VR, heavy scenery) is judged against its own frame rate after 30 seconds at the lowest limit. The tiles X-Plane is waiting for are never limited; the prewarm of `run --airport` is.
+
+There is no setting: with prefetch on, the governor is always there. It reads the frame rate from the X-Plane Web API and does nothing while X-Plane is paused, in replay or loading scenery. The dashboard's Processors pane shows what it is doing, and the Prefetch line reads `Throttled (frame rate)` while it limits.
+
 {{< callout type="info" >}}
-Telemetry is automatic. XEarthLayer connects to X-Plane's built-in Web API (port 8086 by default) for position, heading, speed and altitude. X-Plane 12.4.0 or later is required; without the Web API, prefetch does not run. If X-Plane uses a non-default port, set `web_api_port` to match.
+Telemetry is automatic. XEarthLayer connects to X-Plane's built-in Web API (port 8086 by default) for position, heading, speed, altitude and frame rate. X-Plane 12.4.0 or later is required; without the Web API, prefetch does not run and the frame-rate governor has nothing to read. Every tile X-Plane asks for is still served. If X-Plane uses a non-default port, set `web_api_port` to match.
 {{< /callout >}}
 
 {{< callout type="info" >}}
@@ -216,20 +286,16 @@ capacity_share = 0.35
 
 ### Cache Warming (Prewarm)
 
-Pre-loads tiles around a departure airport before X-Plane starts, reducing initial scenery load times on a cold cache.
+Pre-loads tiles around a departure airport before X-Plane starts, reducing initial scenery load times on a cold cache. It has no settings.
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `grid_rows` | `3` | Latitude extent in DSF tiles around the airport |
-| `grid_cols` | `4` | Longitude extent in DSF tiles around the airport |
+X-Plane loads a scenery window of about 3° of latitude around the aircraft, and a little more longitude the further you are from the equator (about 3° by 3.8° at 38° N). Prewarm takes that window centred on the airport, grows it by half a degree on every side, and prepares every 1°x1° DSF tile the result touches, so whatever X-Plane loads at startup is already cached. Textures that straddle the area's edge are prepared too, because the DSF tiles along the edge use them. Ocean tiles cost nothing.
 
-The default 3x4 grid (12 tiles) matches X-Plane's typical scenery window of ~3 degrees latitude by ~4 degrees longitude at mid-latitudes. Textures that straddle the grid's edge are prepared too, because the DSF tiles along the edge use them.
-
-| Rows x Cols | Tiles | Approximate Coverage |
-|-------------|-------|---------------------|
-| 3 x 4 (default) | 12 | ~180 nm x 240 nm |
-| 4 x 6 | 24 | ~240 nm x 360 nm |
-| 6 x 8 | 48 | ~360 nm x 480 nm |
+| Airport | Area (rows x columns of 1° tiles) |
+|---------|-----------------------------------|
+| WSSS, 1° N | 5 x 5 |
+| KSFO, 38° N | 5 x 6 |
+| EDDF, 50° N | 5 x 7 |
+| BIKF, 64° N | 5 x 9 |
 
 Use the `--airport` flag when launching to activate prewarming:
 
@@ -237,26 +303,24 @@ Use the `--airport` flag when launching to activate prewarming:
 xearthlayer run --airport KJFK
 {{< /code >}}
 
-{{< code lang="ini" copy="true" >}}
-[prewarm]
-grid_rows = 3
-grid_cols = 4
-{{< /code >}}
+{{< callout type="info" >}}
+Before 0.5.2, `prewarm.grid_rows` and `prewarm.grid_cols` set a fixed grid of 3 by 4 tiles, which could stop a column short of what X-Plane loads. They no longer do anything: a file that still sets them loads as before, and `xearthlayer config upgrade` removes them.
+{{< /callout >}}
 
 ### Generation
 
-Controls parallel tile generation (assembling and encoding downloaded chunks into DDS textures).
+Controls how long X-Plane waits for a tile.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `threads` | num_cpus / 2 | Number of worker threads for parallel tile generation. Half your core count by default, which leaves headroom for X-Plane. Do not set this higher than your CPU core count |
 | `timeout` | `10` | Timeout in seconds for generating a single tile. If exceeded, a magenta placeholder is returned |
 
 {{< code lang="ini" copy="true" >}}
 [generation]
-threads = 8
 timeout = 10
 {{< /code >}}
+
+There is no thread setting: how many tiles are generated at once follows your CPU's logical core count. `generation.threads` was never read; `xearthlayer config upgrade` removes it, and a file that still sets it loads as before.
 
 {{< callout type="warning" >}}
 `generation.timeout` bounds how long a blocking FUSE read waits for a tile before a magenta placeholder is returned, so X-Plane is never left stalling. If you see placeholders on scenery that should be available, raise this value. See the [FAQ](../faq/#help-i-am-seeing-magenta-tiles-on-the-scenery-when-i-fly) for the full diagnosis.
@@ -270,10 +334,12 @@ Each 4096x4096 scenery tile is assembled from 256 chunks — a 16x16 grid of 256
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `request_timeout_secs` | `10` | HTTP request timeout per chunk in seconds. Raise it on a slow or lossy connection: a tile with any failed chunk is served but never cached, so the same tiles are regenerated on every flight |
-| `max_retries` | `3` | Retry attempts per failed chunk. An HTTP 404 (no imagery at that position) fails on the first attempt and is never retried |
+| `request_timeout_secs` | `10` | HTTP request timeout per chunk in seconds. Raise it on a slow or lossy connection: a tile with a failed chunk is served but never cached, so the same tiles are regenerated on every flight. A chunk the provider has no imagery for (open water, mostly) does not count: such a tile is cached from 0.5.2 |
+| `max_retries` | `3` | Attempts per chunk, the first included. An HTTP 404 (no imagery at that position) fails on the first attempt and is never retried |
 
-Failed chunk downloads are retried with exponential backoff: immediately, then after 100 ms, 200 ms and 400 ms. The base delay is a constant, not a setting.
+A failed chunk download is tried again with exponential backoff: with the default of 3 attempts, the second starts 200 ms after the first fails and the third 400 ms after the second; a higher `max_retries` keeps doubling. The base delay is a constant, not a setting.
+
+For the tiles X-Plane is waiting for, a chunk still downloading a third of the way to the tile's `generation.timeout` gets a second request beside the first, and the first usable answer is used. One stalled download no longer costs the tile its whole time, and a long `request_timeout_secs` does not hold up X-Plane's tiles: it only caps how long each request may take. The second request counts against [`network.connections`](#network-connections) like any other. Prefetch never sends one.
 
 {{< code lang="ini" copy="true" >}}
 [executor]
@@ -417,6 +483,10 @@ Configuration files written by older versions may contain settings that XEarthLa
 | `control_plane.health_check_interval_secs` | None. As above |
 | `texture.format` | None. XEarthLayer encodes BC1 only since 0.5.1 |
 | `fuse.macos_backend` | None. macOS mounts through macFUSE's FSKit backend only since 0.5.1 |
+| `texture.gpu_device` | `gpu.devices`. Read as `gpu.devices` while that is not set, and moved there by `xearthlayer config upgrade`; `integrated` becomes `auto`. See [GPU Selection](#gpu-selection) |
+| `generation.threads` | None. It was never read; tile generation follows your CPU's logical core count |
+| `prewarm.grid_rows` | None. The prewarm area is computed from X-Plane's scenery window since 0.5.2 |
+| `prewarm.grid_cols` | None. As above |
 
 To remove them:
 
@@ -427,4 +497,4 @@ xearthlayer config upgrade             # Apply
 
 A timestamped backup of your existing file is written before anything is changed.
 
-The first start after upgrading reports how many obsolete settings the file still holds, and `xearthlayer config upgrade` can rewrite a retired value as well as remove a retired key.
+The first start after upgrading reports how many obsolete settings the file still holds, and `xearthlayer config upgrade` can rewrite a retired value, move a setting to its new name (printing each move) and remove a retired key.
