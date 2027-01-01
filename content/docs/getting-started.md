@@ -22,7 +22,7 @@ XEarthLayer and X-Plane compete for the same system memory, and X-Plane alone wa
 {{< /callout >}}
 
 {{< callout type="info" >}}
-XEarthLayer reads aircraft position, heading and speed from X-Plane's built-in Web API, which powers adaptive prefetching so tiles are ready before you need them. No plugin or manual setup is required.
+XEarthLayer reads aircraft position, heading and speed from X-Plane's built-in Web API, which powers adaptive prefetching so tiles are ready before you need them. It also reads X-Plane's frame rate there, so prefetch can step back when the simulator drops below 30 fps. No plugin or manual setup is required.
 
 X-Plane has shipped the Web API since 12.1.1, but it is versioned, and XEarthLayer uses **v3**, which X-Plane added in **12.4.0**. On an earlier sim the connection is never established: scenery still streams when X-Plane asks for it, but nothing is fetched ahead of the aircraft, so 12.4.0 is the version to be on.
 {{< /callout >}}
@@ -114,9 +114,20 @@ If this is a fresh install, skip ahead to [Initial Setup](#initial-setup).
 
 ### From 0.5.1
 
-Your configuration, packages and cache carry over unchanged.
+Your configuration, packages and cache carry over, and a 0.5.1 configuration loads unchanged. Bring the configuration up to date:
+
+{{< code lang="bash" copy="true" >}}
+xearthlayer config upgrade
+{{< /code >}}
+
+It moves `texture.gpu_device` to `gpu.devices` in the new `[gpu]` section (0.5.1's default, `integrated`, becomes `auto`; on a Mac the old setting is dropped), and removes `generation.threads`, `prewarm.grid_rows` and `prewarm.grid_cols`, which no longer do anything. A configuration that still has them loads as before.
 
 - **`network.connections` opens fewer connections at the same level.** `high`, the default, opens 75% of `max` (80% before), and `low` opens 25% (65% before). A new level, `medium`, opens 50%. If your network dropped out with 0.5.1, try `medium` or `low`; see [My router or network drops out](../faq/#my-router-or-network-drops-out-while-xearthlayer-is-running). To keep the old limits on network hardware that handles them, run `xearthlayer config set network.connections max`.
+- **With two GPUs or more**, run `xearthlayer config gpu`. It lists them and asks which one X-Plane renders with and which of the others XEarthLayer may use. With `texture.compressor = gpu`, a `gpu.devices` entry that matches no GPU stops XEarthLayer at startup, before anything is mounted, with the list of GPUs found; with `auto` it is left out and the startup warns.
+- **With `texture.compressor = gpu` on a PC whose only GPU is discrete**, XEarthLayer now encodes on it with a warning instead of refusing to start.
+- **`texture.compressor = software` makes slightly different textures**, a little closer to the imagery. `ispc` and `gpu` are not affected.
+
+Coming from a 0.5.2 pre-release, nothing needs doing. On Homebrew, leave the pre-release channel first with `brew uninstall --cask xearthlayer@prerelease`, then install `xearthlayer/tap/xearthlayer`.
 
 ### From 0.5.0
 
@@ -164,7 +175,7 @@ xearthlayer setup
    3. Which imagery provider to stream. The five that need no account are offered first; a key or token is asked for only with Google Maps or Mapbox
    4. How many network connections to open at once: High, the default, for capable home routers, Medium for the router or box your internet provider supplied, Low for older or low spec routers, and Max only for prosumer or enterprise network hardware. If your whole network ever drops out while XEarthLayer downloads, this is the setting to lower
    5. Where to keep the tile cache, and how much memory and disk to give it, sized from your hardware
-   6. How to encode textures. GPU encoding is offered only when there are at least two GPUs
+   6. How to encode textures. With two GPUs or more, it asks which one renders X-Plane and which of the others XEarthLayer may use: choosing any sets `auto`, which sends each tile to the CPU or one of those GPUs, whichever is expected to finish it first, and choosing none keeps ISPC on the CPU, the default. With one GPU, and on a Mac, it keeps ISPC without asking. `xearthlayer config gpu` asks the same question later
    7. Whether to give SimHeaven X-World Pro priority over XEarthLayer's overlays, if it is installed
 
    It offers to open the package manager when it finishes.
@@ -215,6 +226,7 @@ When XEarthLayer is running, you'll see a real-time dashboard showing:
 - **Download activity** (tiles being fetched)
 - **Aircraft position and prefetch state** (when connected to X-Plane via the Web API)
 - **Pipeline health** (download, assembly, encode stages, and how long X-Plane waited for tiles over the last five minutes)
+- **Processors** (the CPU and each GPU XEarthLayer encodes on, with its load, tiles per second and tiles waiting, and whether the frame-rate governor is slowing prefetch)
 - **Status** (X-Plane's frame rate, which engine is encoding textures, whether night lighting is working, and whether X-World Pro was detected)
 
 If you see tiles being downloaded and cache hits increasing, XEarthLayer is working correctly.
