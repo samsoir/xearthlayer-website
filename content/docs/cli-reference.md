@@ -18,6 +18,7 @@ Start XEarthLayer and mount all installed packages. This is the **default comman
 xearthlayer
 xearthlayer run --provider bing --no-prefetch
 xearthlayer run --airport KJFK
+xearthlayer run --compressor auto
 {{< /code >}}
 
 | Flag | Description |
@@ -30,7 +31,8 @@ xearthlayer run --airport KJFK
 | `--debug` | Enable debug logging |
 | `--profile` | Enable Chrome Trace profiling output |
 | `--no-prefetch` | Turn adaptive predictive prefetching off for this run |
-| `--airport <ICAO>` | ICAO airport code for cold-start pre-warming (e.g., `LFBO`, `KJFK`) |
+| `--compressor <NAME>` | Encoder for this session: `software`, `ispc`, `gpu` or `auto` (overrides `texture.compressor`; see [Configuration](../configuration/#dds-encoding)) |
+| `--airport <ICAO>` | ICAO airport code for cold-start pre-warming (e.g., `LFBO`, `KJFK`): prepares X-Plane's scenery window around the airport, plus half a degree on every side, before X-Plane loads it (see [Configuration](../configuration/#cache-warming-prewarm)) |
 
 {{< callout type="tip" >}}
 CLI flags override values from `config.ini`. For example, `--provider google --google-api-key <KEY>` overrides whatever provider is set in the config file.
@@ -52,7 +54,7 @@ xearthlayer init
 
 ### `xearthlayer setup`
 
-Interactive setup wizard, recommended for first-time users. Seven steps: X-Plane Custom Scenery, package location, imagery provider (a key or token is asked for only with Google Maps or Mapbox), network connections (`max`, `high`, `medium` or `low`, `high` by default, with a warning if you choose `max`; see [Configuration](../configuration/#network-connections)), cache location and sizes, DDS encoding (GPU selection only when two GPUs are found), and third-party scenery (detects SimHeaven X-World Pro and asks whether to give it priority). It offers to open the package manager when it finishes.
+Interactive setup wizard, recommended for first-time users. Seven steps: X-Plane Custom Scenery, package location, imagery provider (a key or token is asked for only with Google Maps or Mapbox), network connections (`max`, `high`, `medium` or `low`, `high` by default, with a warning if you choose `max`; see [Configuration](../configuration/#network-connections)), cache location and sizes, DDS encoding (with two GPUs or more, which one renders X-Plane and which of the others XEarthLayer may use: choosing any sets `texture.compressor = auto`, choosing none keeps `ispc`; with one GPU, or on a Mac, it stays on `ispc` without asking), and third-party scenery (detects SimHeaven X-World Pro and asks whether to give it priority). It offers to open the package manager when it finishes.
 
 {{< code lang="bash" copy="true" >}}
 xearthlayer setup
@@ -76,6 +78,8 @@ xearthlayer config set provider.provider_type bing
 xearthlayer config set cache.disk_size 10737418240
 {{< /code >}}
 
+On macOS the `[gpu]` settings do not apply, and `config get` and `config set` refuse them.
+
 ### `xearthlayer config list`
 
 Display all configuration settings grouped by section.
@@ -92,9 +96,21 @@ Print the full path to the configuration file.
 xearthlayer config path
 {{< /code >}}
 
+### `xearthlayer config gpu`
+
+Choose the GPU X-Plane renders with and the GPUs XEarthLayer may encode on, as the setup wizard does. It lists your GPUs, each with its kind and PCI address, and the settings that choose them (`texture.compressor`, `gpu.xplane_device`, `gpu.devices`), then asks which GPU X-Plane renders with and which of the others XEarthLayer may use.
+
+{{< code lang="bash" copy="true" >}}
+xearthlayer config gpu
+{{< /code >}}
+
+It saves `gpu.xplane_device` and `gpu.devices`, naming a GPU by its PCI address when another GPU shares its name. When you choose GPUs and `texture.compressor` is not `auto` already, it asks whether to switch to `auto`, and changes it only if you accept. When you choose none and the compressor was `gpu` or `auto`, it sets `ispc`. Answering "Not sure" changes nothing. See [GPU Selection](../configuration/#gpu-selection).
+
+Without a terminal it prints the GPUs and the settings and saves nothing. It is refused while `xearthlayer run` is active. On macOS there is nothing to choose, because X-Plane renders with the Mac's one GPU.
+
 ### `xearthlayer config upgrade`
 
-Upgrade your configuration file to the current version. Adds missing settings with defaults and removes deprecated entries. A timestamped backup is created automatically.
+Upgrade your configuration file to the current version. Adds missing settings with defaults, moves settings that were renamed (printing each move, such as `texture.gpu_device` to `gpu.devices`) and removes deprecated entries. A timestamped backup is created automatically.
 
 {{< code lang="bash" copy="true" >}}
 xearthlayer config upgrade --dry-run   # Preview changes without modifying
@@ -380,11 +396,13 @@ xearthlayer patches path
 
 ### `xearthlayer diagnostics`
 
-Output system diagnostics for bug reports: the platform and its version, CPU, memory, the GPU adapters XEarthLayer can use (Vulkan, Metal and DX12 only), where each of its directories resolves, the configuration in use, and the cache size. On macOS it adds a macFUSE section: the installed macFUSE version, whether the framework the FSKit mount needs is present, and XEarthLayer's volume while it is running. See [XEarthLayer on macOS](../macos/#checking-the-mount).
+Output system diagnostics for bug reports: the platform and its version, CPU, memory, the GPU adapters XEarthLayer can use (Vulkan, Metal and DX12 only, each with its kind and, when the driver reports one, its PCI address), where each of its directories resolves, the configuration in use, and the cache size. On macOS it adds a macFUSE section: the installed macFUSE version, whether the framework the FSKit mount needs is present, and XEarthLayer's volume while it is running. See [XEarthLayer on macOS](../macos/#checking-the-mount).
 
 {{< code lang="bash" copy="true" >}}
 xearthlayer diagnostics
 {{< /code >}}
+
+With `texture.compressor = gpu` or `auto`, the report also times one CPU core and each GPU XEarthLayer would encode on, on a test tile, and names the compression kernel each GPU keeps. Other compressors skip this section.
 
 The report includes the size of your cache directory. That measurement is bounded at five seconds: on a very large cache it stops and reports the size as unmeasured rather than delaying the rest of the report.
 
