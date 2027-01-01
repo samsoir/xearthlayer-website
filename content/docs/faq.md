@@ -72,7 +72,13 @@ On macOS the log is `~/Library/Logs/XEarthLayer/xearthlayer.log`. Only `xearthla
 
 ### How do I update to the latest version?
 
-Linux: download the latest package for your distribution from the [GitHub releases](https://github.com/samsoir/xearthlayer/releases) and install it over your existing installation. macOS: `brew upgrade`, or download the new tarball. Then read the next three answers.
+Linux: download the latest package for your distribution from the [GitHub releases](https://github.com/samsoir/xearthlayer/releases) and install it over your existing installation. macOS: `brew upgrade`, or download the new tarball. Then bring your configuration up to date: this moves renamed settings to their new place and removes those that no longer do anything.
+
+{{< code lang="bash" copy="true" >}}
+xearthlayer config upgrade
+{{< /code >}}
+
+Then read the next three answers.
 
 ### My first flight after upgrading was slow. Is something wrong?
 
@@ -161,6 +167,8 @@ Magenta tiles are returned when XEarthLayer cannot deliver a tile within the con
 
 `generation.timeout` bounds the whole round trip, from the moment X-Plane asks for a texture to the moment XEarthLayer hands one back. That includes time the request spends queued behind other work, not only the time spent building the tile. On a modest system the queue is usually the larger of the two, which is why placeholders often appear in bursts while individual tiles are still being built quickly.
 
+Since 0.5.2 fewer tiles reach the placeholder. For a tile X-Plane is waiting for, an image still downloading a third of the way to the deadline gets a second request, and the first answer is used, so one stalled download no longer costs the whole tile. With GPU encoding, a tile the GPU fails is built again on the CPU, and a GPU stuck in its driver is taken out of use for the session while the tiles waiting for it go to the CPU.
+
 #### Confirm it in the log
 
 A timeout writes an error, and the job it cancelled writes its own duration:
@@ -187,29 +195,26 @@ timeout = 20           ; Default is 10
 
 #### Use one GPU for one job
 
-If your machine has one GPU, encode on the CPU with `texture.compressor = ispc`, which is also what XEarthLayer chooses when nothing is set. GPU encoding is for systems with two physical GPUs, one driving X-Plane and one free to encode. On a single card XEarthLayer honours `gpu` but warns at startup and on the dashboard, because rendering and encoding then compete for the same silicon.
+If your machine has one GPU, encode on the CPU with `texture.compressor = ispc`, which is also what XEarthLayer chooses when nothing is set. GPU encoding is for systems with two physical GPUs, one driving X-Plane and one free to encode. On a single GPU XEarthLayer honours `gpu` but warns at startup and marks the Encoding line on the dashboard's Status pane, because rendering and encoding then compete for the same silicon. `auto` has no GPU to use there and encodes on the CPU.
 
 ```ini
 [texture]
 compressor = ispc
 ```
 
-Several adapters in `xearthlayer diagnostics` do not mean several GPUs. One card can appear more than once. Count physical cards, not entries.
+With two GPUs, use `auto`, which leaves the GPU X-Plane renders with alone; see [How do I let XEarthLayer encode on a second GPU?](#how-do-i-let-xearthlayer-encode-on-a-second-gpu). A software rasteriser such as llvmpipe in `xearthlayer diagnostics` is not a GPU: count physical cards, not entries.
 
 #### Reduce the load on your system
 
-Placeholders that persist after the above are usually a configuration that exceeds what the machine can sustain, made worse by whatever else competes for it: slow or throttled downloads from the mapping service, operating system overhead, or disk I/O bottlenecks. Reduce the concurrency figures, test again, then raise them one at a time.
+Placeholders that persist after the above are usually a configuration that exceeds what the machine can sustain, made worse by whatever else competes for it: slow or throttled downloads from the mapping service, operating system overhead, or disk I/O bottlenecks. Reduce how much CPU prefetch may use, test again, then raise it one step at a time.
 
 ```ini
-[generation]
-threads = 4            ; Default is num_cpus / 2, try half of that
-
 [prefetch]
 capacity_share = 0.2   ; Default 0.35 (range 0.05-0.50): how much CPU prefetch may use
 ```
 
 {{< callout type="info" >}}
-Prefetch cannot delay X-Plane's own tile requests since 0.5.0: it runs in its own lane and admits no new work while X-Plane is waiting on a tile. It still shares the CPU with the simulator, which is what `capacity_share` limits. Resource pool capacities are not configurable, and `executor.max_concurrent_jobs` no longer exists: it named no limit even when it was there. Run `xearthlayer config upgrade` to strip retired keys from your file.
+Prefetch cannot delay X-Plane's own tile requests since 0.5.0: it runs in its own lane and admits no new work while X-Plane is waiting on a tile. It still shares the CPU with the simulator, which is what `capacity_share` limits. How many tiles are generated at once follows your CPU's core count and is not configurable: `generation.threads` was never read and was removed in 0.5.2, and `executor.max_concurrent_jobs` named no limit even when it was there. Run `xearthlayer config upgrade` to strip retired keys from your file.
 {{< /callout >}}
 
 #### Prewarm your departure airport
@@ -220,7 +225,17 @@ A handful of placeholders in the first minutes of a flight is a cold cache rathe
 xearthlayer run --airport LSGG
 ```
 
-See the [CLI Reference](/docs/cli-reference/) for details, and `prewarm.grid_rows` and `prewarm.grid_cols` in [Configuration](/docs/configuration/) to widen the area that is warmed.
+Since 0.5.2 prewarm prepares X-Plane's whole scenery window centred on the airport, plus half a degree on every side, so everything X-Plane loads at startup is already cached. There is nothing to set: `prewarm.grid_rows` and `prewarm.grid_cols` were removed. See the [CLI Reference](/docs/cli-reference/) for details.
+
+#### Magenta patches where the provider has no imagery
+
+Where your imagery provider has no imagery at all, mostly over open water, those parts of a tile are magenta. This is not a timeout, the log has no `TIMEOUT` line for it, and no setting changes it. Since 0.5.2 such a tile is cached as it is, so it is not built and downloaded again on every read. Another [imagery provider](/docs/configuration/#imagery-provider) may have imagery there.
+
+### The dashboard's tile requests error rate is high. Is something wrong?
+
+Before 0.5.2, the Error Rate under TILE REQUESTS on the Scenery System pane counted failed image downloads, prefetch's included, against the tiles X-Plane was served, so it could read over 70% while almost every tile X-Plane got was fine. Since 0.5.2 it is the share of X-Plane's tile requests answered with the magenta placeholder or with a tile missing imagery: a GO2 scene load at KSFO that read over 70% reads 0.7%. An image the provider has none of, over open water mostly, is not counted, because it can never be downloaded. Failed downloads have their own error rate in the Input / Output pane.
+
+A rate that stays high now means X-Plane is getting placeholders or incomplete tiles; see [magenta tiles](#help-i-am-seeing-magenta-tiles-on-the-scenery-when-i-fly).
 
 ### Help! I am seeing white tiles on the scenery when I fly.
 ![White tiles on landscape](/images/bugs/white-tiles.jpg)
@@ -251,26 +266,37 @@ Memory behaviour is visible without running the whole session at `--debug`. A `M
 
 ### GPU encoding is not working or the wrong GPU is selected
 
-If you have configured `texture.compressor = gpu` and are experiencing issues, here are some common causes and solutions.
+If you have configured `texture.compressor = gpu` or `auto` and are experiencing issues, here are some common causes and solutions.
 
-**Check that you have two physical GPUs first.** XEarthLayer picks `ispc` when nothing is set and never picks a GPU on its own. If you set `texture.compressor = gpu` on a machine whose only GPU is the one X-Plane renders with (every Apple Silicon Mac, any single-GPU PC), it honours the setting but logs a warning at startup and marks the Tile Processing Engine line on the dashboard's Status pane with an amber `!`. That warning is the answer: switch to `ispc`. Several adapters listed by `xearthlayer diagnostics` do not mean several GPUs.
+**Check that you have two physical GPUs first.** XEarthLayer picks `ispc` when nothing is set and never picks a GPU on its own. If you set `texture.compressor = gpu` on a machine whose only GPU is the one X-Plane renders with (every Apple Silicon Mac, any single-GPU PC), it honours the setting but logs a warning at startup and marks the Encoding line on the dashboard's Status pane with an amber `!` and `shared with X-Plane`. That warning is the answer: switch to `ispc`. A PC whose only GPU is discrete is no exception: 0.5.1 refused to start there, and since 0.5.2 it encodes on that GPU with the same warning. With `auto`, such a machine has no GPU to spare and encodes on the CPU.
 
 **GPU not detected:** Run `xearthlayer diagnostics` to list the adapters XEarthLayer can use. Only Vulkan, Metal and DX12 adapters are listed, because GPU encoding needs compute shaders. If none is listed, check your drivers and that Vulkan is available.
 
-**Wrong GPU selected (integrated vs discrete):** On systems with both an integrated GPU (iGPU) and a discrete GPU (dGPU), XEarthLayer may select the wrong adapter. Configure the `texture.gpu_device` setting to target the correct GPU:
+**Wrong GPU selected (integrated vs discrete):** Since 0.5.2 the `[gpu]` section says which GPU X-Plane renders with (`gpu.xplane_device`) and which GPUs XEarthLayer encodes on (`gpu.devices`). The easiest way to set them is to let XEarthLayer ask, while it is not running:
+
+{{< code lang="bash" copy="true" >}}
+xearthlayer config gpu
+{{< /code >}}
+
+It lists your GPUs with their kind and PCI address, asks which one renders X-Plane and which of the others XEarthLayer may use, saves the answers and offers to switch to `auto`. Or set them yourself:
 
 ```ini
 [texture]
-compressor = gpu
-gpu_device = integrated  ; Use iGPU for encoding while dGPU runs X-Plane
+compressor = auto
+
+[gpu]
+xplane_device = discrete   ; The GPU X-Plane renders with
+devices = auto             ; Default: every GPU except X-Plane's
 ```
 
-Valid values are `integrated`, `discrete`, or an adapter name substring (e.g., `Radeon`, `RTX 5090`). Run `xearthlayer diagnostics` to see available adapters.
+Both take `integrated`, `discrete`, a GPU name (`Radeon`, `RTX 5090`; `RTX 4070` selects an RTX 4070 rather than an RTX 4070 Ti) or a PCI address such as `pci:01:00.0`, which tells two identical cards apart; `gpu.devices` also takes a comma-separated list. Left empty, `gpu.xplane_device` is taken to be the discrete GPU when there is exactly one, else the integrated GPU. With several discrete GPUs XEarthLayer cannot tell which one renders X-Plane, so `auto` encodes on none of them until you say. One line in the log at startup names X-Plane's GPU and the GPUs XEarthLayer encodes on. A setting that matches no GPU stops a `gpu` startup with the list of GPUs found; `auto` logs it and carries on without it. macOS has no `[gpu]` section.
 
-**The Status pane says `GPU failed, encoding on CPU (ISPC)`:** XEarthLayer switches to the ISPC encoder for the rest of the session when the GPU is lost (a driver reset), hangs or crashes, or when three tiles in a row take more than 2 seconds or fail. Scenery keeps loading, and the reason is in the Status pane and the flight log. A tile that has waited more than 2 seconds for the GPU is encoded on the CPU straight away.
+**`texture.gpu_device` from 0.5.1:** it is read as `gpu.devices`, so your GPU stays selected, and 0.5.1's default `integrated` becomes `auto`. `xearthlayer config upgrade` moves the setting for you.
+
+**The Status pane says `GPU failed, tiles on CPU`:** XEarthLayer takes a GPU out of use for the rest of the session when it is lost (a driver reset) or crashes, when three tiles in a row take more than 2 seconds or fail, or when one tile has run for 6 seconds, a GPU stuck in its driver. With several GPUs the Encoding line reads, for example, `1 of 2 GPUs failed`. The failed GPU keeps its line on the Processors pane, in red, with the reason, which is also in the flight log. Its tiles go to the CPU, or to the GPUs still working, and since 0.5.2 a tile the GPU failed is built again on the CPU rather than served magenta. A tile X-Plane is waiting for that has waited more than 2 seconds for the GPU is encoded on the CPU straight away.
 
 {{< callout type="warning" >}}
-When using the same GPU for both X-Plane rendering and XEarthLayer texture encoding, GPU memory pressure can cause instability or performance degradation. For best results, use the integrated GPU for encoding and leave the discrete GPU dedicated to X-Plane.
+When using the same GPU for both X-Plane rendering and XEarthLayer texture encoding, GPU memory pressure can cause instability or performance degradation. For best results, use the integrated GPU for encoding and leave the discrete GPU dedicated to X-Plane. On a PC with one discrete and one integrated GPU, `auto` with `gpu.devices` left at its default does exactly that.
 {{< /callout >}}
 
 **Fallback options:** If GPU encoding is not available or causes issues, you can always fall back to CPU-based compression. Set `texture.compressor = ispc` for SIMD-accelerated encoding, or `texture.compressor = software` for a portable fallback that works on any system.
@@ -371,7 +397,7 @@ The XEarthLayer community is active and happy to help with questions, troublesho
 
 ### X-Plane runs at a lower frame rate with XEarthLayer than without it
 
-Two different things produce this symptom, and they need different fixes. Check the log first, because it tells them apart.
+Different things produce this symptom, and they need different fixes. Check the log first, because it tells the two main ones apart.
 
 #### Tiles are arriving late
 
@@ -384,12 +410,15 @@ ERROR TIMEOUT: DDS generation exceeded 10s ... tile_row=1456 tile_col=2184 tile_
 
 Open `~/.local/state/xearthlayer/xearthlayer.log` (`~/Library/Logs/XEarthLayer/xearthlayer.log` on macOS) after a flight with low frame rates. If these lines appear in bursts, tile production is the bottleneck. The usual causes, in the order worth checking:
 
-- **Underpowered system.** Tile generation is CPU work that runs beside the simulator. A CPU that is already saturated by X-Plane has little left to build tiles with. Lower `generation.threads` and `prefetch.capacity_share` so the two stop fighting, then test again.
-- **Encoding on the GPU X-Plane renders with.** If `texture.compressor = gpu` on a single-GPU machine, every tile encoded steals time from the frame being drawn. Switch to `ispc`. XEarthLayer warns about this at startup and on the dashboard.
+- **Underpowered system.** Tile generation is CPU work that runs beside the simulator. A CPU that is already saturated by X-Plane has little left to build tiles with. Lower `prefetch.capacity_share` so the two stop fighting, then test again.
+- **Encoding on the GPU X-Plane renders with.** If `texture.compressor = gpu` on a single-GPU machine, or `gpu.devices` names the GPU X-Plane renders with, every tile encoded steals time from the frame being drawn. Switch to `ispc`, or with two GPUs to `auto`, which leaves X-Plane's GPU alone. XEarthLayer warns about this at startup and on the dashboard.
 - **Slow or lossy internet.** Each tile is assembled from 256 downloaded chunks, so a slow connection stretches every tile. Raise `executor.request_timeout_secs` on a lossy line, and prewarm your departure area before the flight.
-- **Thread count set wrong in either direction.** Too few threads and tiles queue up behind each other. More threads than cores and they fight the simulator for CPU. The default of half your core count is the right starting point. Do not exceed your core count.
 
 The [magenta tiles](#help-i-am-seeing-magenta-tiles-on-the-scenery-when-i-fly) answer walks through these settings in detail. Low frame rate and magenta placeholders are the same problem at different severities: a tile that is slow costs frames, a tile that is slower than `generation.timeout` becomes a placeholder.
+
+#### Prefetch is using the CPU X-Plane needs
+
+Fully open, prefetch has cost up to 10 fps. Since 0.5.2 XEarthLayer steps prefetch back on its own when X-Plane runs below 30 fps, and the dashboard's Prefetch line reads `Throttled (frame rate)` while it does; see [Why does the Prefetch line say `Throttled (frame rate)`?](#why-does-the-prefetch-line-say-throttled-frame-rate). It needs the X-Plane Web API for the frame rate. `prefetch.capacity_share` still bounds how much CPU prefetch may use at any rate: lower it if prefetch costs frame rate.
 
 #### Video memory is exhausted
 
@@ -413,7 +442,7 @@ Two settings move the trade-off. A longer `generation.timeout` turns placeholder
 X-Plane expects scenery textures to arrive in time. When XEarthLayer cannot deliver them, the simulator tolerates a certain amount of waiting and placeholders before it gives up. Sustained slow delivery is therefore a crash risk, not only a visual one. Two situations account for nearly every crash report:
 
 - **XEarthLayer was stopped while X-Plane was running.** Terminating the process pulls the scenery out from under the simulator, and X-Plane crashes. Always leave XEarthLayer running until you have quit X-Plane. On macOS, see [stale mount recovery](/docs/macos/#stale-mount-recovery) if XEarthLayer itself crashed.
-- **Tiles were consistently late.** The fixes are the ones for low frame rate above. A slow internet connection or an underpowered system is the common thread: both stretch tile delivery past what the simulator will wait for. Lower the concurrency settings, keep encoding off the rendering GPU, and prewarm your departure airport so the first minutes of the flight are served from cache.
+- **Tiles were consistently late.** The fixes are the ones for low frame rate above. A slow internet connection or an underpowered system is the common thread: both stretch tile delivery past what the simulator will wait for. Lower `prefetch.capacity_share`, keep encoding off the rendering GPU, and prewarm your departure airport so the first minutes of the flight are served from cache.
 
 Magenta tiles are the early warning. If you see them regularly and ignore them, the same conditions that produce them will eventually produce a crash. Check the log for `TIMEOUT` lines before reaching for X-Plane's own settings.
 
@@ -430,10 +459,41 @@ Performance optimization is a broad topic that extends well beyond XEarthLayer i
 #### XEarthLayer-specific tips:
 - Ensure adequate disk cache to minimize network downloads during flight
 - Monitor the XEarthLayer log for timeout warnings that may indicate bottlenecks
-- If running on limited hardware, lower `generation.threads` and `prefetch.capacity_share`. Resource pool capacities are not configurable, and `executor.max_concurrent_jobs` was removed in 0.5.0 because it never limited anything
-- Move DDS encoding onto an idle integrated GPU with `texture.compressor = gpu` and `texture.gpu_device = integrated`, but only if a discrete GPU runs X-Plane. On one GPU, stay on `ispc`
+- If running on limited hardware, lower `prefetch.capacity_share`. How many tiles are generated at once follows your CPU's core count and is not configurable: `generation.threads` was removed in 0.5.2 and `executor.max_concurrent_jobs` in 0.5.0, because neither ever limited anything
+- With two GPUs, let XEarthLayer use the one X-Plane leaves idle with `texture.compressor = auto`; see [How do I let XEarthLayer encode on a second GPU?](#how-do-i-let-xearthlayer-encode-on-a-second-gpu). On one GPU, stay on `ispc`
 
 For detailed configuration guidance, see the [Configuration](/docs/configuration/) page.
+
+### How do I let XEarthLayer encode on a second GPU?
+
+If your PC has two GPUs, typically a discrete card that X-Plane renders with and the integrated GPU of the processor, XEarthLayer can encode tiles on the one X-Plane leaves idle. Run this while XEarthLayer is not running:
+
+{{< code lang="bash" copy="true" >}}
+xearthlayer config gpu
+{{< /code >}}
+
+It lists your GPUs, asks which one X-Plane renders with and which of the others XEarthLayer may use, and offers to set `texture.compressor = auto`. `xearthlayer setup` asks the same question on a machine with two GPUs or more. To set it by hand:
+
+```ini
+[texture]
+compressor = auto
+```
+
+With `auto`, each tile X-Plane is waiting for goes to the CPU or to one of XEarthLayer's GPUs, whichever is expected to finish it first, judged from figures measured at startup and refreshed as tiles finish. Prefetch tiles go to a GPU whenever one is ready. By default XEarthLayer encodes on every GPU except X-Plane's, and takes X-Plane's to be the discrete GPU when there is exactly one; with several discrete GPUs, say which one renders X-Plane, as in [GPU encoding is not working or the wrong GPU is selected](#gpu-encoding-is-not-working-or-the-wrong-gpu-is-selected).
+
+To try it for one flight without changing your configuration:
+
+{{< code lang="bash" copy="true" >}}
+xearthlayer run --compressor auto
+{{< /code >}}
+
+The dashboard's Processors pane has a line for the CPU and each GPU, with its load, tiles per second and tiles waiting. `ispc` stays the default. With one GPU, `auto` has none to spare and encodes on the CPU, and on macOS `auto` always encodes on the CPU, because X-Plane renders with the Mac's one GPU.
+
+### Why does the Prefetch line say `Throttled (frame rate)`?
+
+X-Plane is running below 30 fps, so XEarthLayer is holding prefetch back to leave the CPU to the simulator. This is the frame-rate governor, new in 0.5.2. After two seconds below 30 fps it limits how fast prefetch tiles start, to half the highest rate prefetch has kept up this session, then, every two seconds the frame rate stays low, to half the rate prefetch actually ran, never below a tenth of that highest rate. Every ten seconds X-Plane holds 30 fps it raises the limit a step, until prefetch runs freely again. A simulator that never reaches 30 fps, in VR or with heavy scenery, is judged against its own frame rate after 30 seconds at the lowest limit.
+
+The tiles X-Plane is waiting for are never limited, only prefetch and the prewarm of `run --airport`. There is no setting. The governor reads the frame rate from the X-Plane Web API, which the Status pane shows as `X-Plane frame rate`, and does nothing while X-Plane is paused, in replay or loading scenery. Its state is in the Frame Rate Governor column of the Processors pane: `waiting for X-Plane` until it has a frame rate, then `active, open`, or while it limits, for example, `active, limiting 25%`: the limit as a share of that highest rate.
 
 ### What are the recommended cache settings?
 
