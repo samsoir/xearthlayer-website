@@ -135,7 +135,7 @@ On Linux, XEarthLayer serves generated textures with direct I/O so every read fr
 
 ### Texture encoding stays on the CPU
 
-Apple Silicon has one GPU, shared with X-Plane's Metal renderer. XEarthLayer therefore encodes textures with the ISPC backend by default, which ships prebuilt Apple Silicon kernels. Setting `texture.compressor = gpu` is honoured, but XEarthLayer warns at startup and on the dashboard, because encoding would compete with the simulator for the GPU. The setup wizard never selects `gpu` on a Mac.
+Apple Silicon has one GPU, shared with X-Plane's Metal renderer. XEarthLayer therefore encodes textures with the ISPC backend by default, which ships prebuilt Apple Silicon kernels. Setting `texture.compressor = gpu` is honoured, but XEarthLayer warns at startup and marks the Encoding line on the dashboard's Status pane with an amber `!`, because encoding would compete with the simulator for the GPU. `texture.compressor = auto` encodes on the CPU on a Mac. The configuration has no `[gpu]` section there, and `xearthlayer config gpu` has no GPU to choose. The setup wizard never selects `gpu` on a Mac.
 
 ### The mount's name in Finder
 
